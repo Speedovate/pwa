@@ -17,37 +17,84 @@ class GeocoderService extends HttpService {
 
   GeocoderService._();
 
-  bool get _defaultUseExternal =>
-      !ConnectionBannerService.isServerBannerVisible;
+  static const _backrideApi = "https://backrideph.online/api";
+
+  bool get _prefersBackride {
+    final configured = AppStrings.appSettingsObject?["strings"][useExt];
+    if (configured != null) return isBool(configured);
+
+    return !Api.isLocalBackend && !ConnectionBannerService.isServerBannerVisible;
+  }
+
+  Future<T?> _resolve<T>({
+    required String localEndpoint,
+    required String backrideEndpoint,
+    required Map<String, dynamic> queryParameters,
+    required T? Function(ApiResponse response, bool backride) readResult,
+  }) async {
+    final backrideFirst = _prefersBackride;
+    for (final backride in [backrideFirst, !backrideFirst]) {
+      try {
+        final response = await get(
+          backride ? backrideEndpoint : localEndpoint,
+          queryParameters: queryParameters,
+          includeHeaders: !backride,
+        );
+        final parsed = ApiResponse.fromResponse(response);
+        if (parsed.allGood) {
+          final result = readResult(parsed, backride);
+          if (result != null) return result;
+        }
+      } catch (_) {
+        // Try the other provider if the request or its payload is unusable.
+      }
+    }
+    return null;
+  }
+
+  List<Address> _readAddresses(ApiResponse response) {
+    final addresses = <Address>[];
+    for (final row in response.data.whereType<Map<String, dynamic>>()) {
+      try {
+        final address = Address.fromServerMap(row);
+        if (!isReadableAddress(address.addressLine)) continue;
+
+        final placeId = row["place_id"];
+        if (placeId is String && placeId.isNotEmpty) {
+          address.gMapPlaceId = placeId;
+        }
+        addresses.add(address);
+      } catch (_) {
+        // Ignore individual malformed results.
+      }
+    }
+    return addresses;
+  }
 
   Future<List<Address>> findAddressesFromCoordinates(
-      Coordinates coordinates) async {
-    final useExternal = isBool(
-      AppStrings.appSettingsObject?["strings"][useExt] ?? _defaultUseExternal,
+    Coordinates coordinates,
+  ) async {
+    var localPins = <Address>[];
+    final addresses = await _resolve<List<Address>>(
+      localEndpoint: Api.geoCoordinates,
+      backrideEndpoint: "$_backrideApi/geocoder/forward",
+      queryParameters: {
+        "lat": coordinates.latitude,
+        "lng": coordinates.longitude,
+      },
+      readResult: (response, backride) {
+        final results = _readAddresses(response);
+        if (results.isEmpty) return null;
+
+        final body = response.body;
+        if (!backride && body is Map && body["source"] == "local-pin") {
+          localPins = results;
+          return null;
+        }
+        return results;
+      },
     );
-    final endpoint = !useExternal
-        ? Api.geoCoordinates
-        : "https://backrideph.online/api/geocoder/forward";
-    final queryParameters = <String, dynamic>{
-      "lat": coordinates.latitude,
-      "lng": coordinates.longitude,
-    };
-    try {
-      final apiResult = await get(
-        endpoint,
-        queryParameters: queryParameters,
-        includeHeaders: !useExternal,
-      );
-      final apiResponse = ApiResponse.fromResponse(apiResult);
-      if (apiResponse.allGood) {
-        final addresses =
-            apiResponse.data.map((e) => Address.fromServerMap(e)).toList();
-        return addresses;
-      }
-      return [];
-    } catch (e) {
-      rethrow;
-    }
+    return addresses ?? localPins;
   }
 
   bool isReadableAddress(String? address) {
@@ -62,97 +109,39 @@ class GeocoderService extends HttpService {
   }
 
   Future<List<Address>> findAddressesFromQuery(String keyword) async {
-    String latLng = "${initLatLng?.lat},${initLatLng?.lng}";
-    bool useExternal = isBool(
-      AppStrings.appSettingsObject?["strings"][useExt] ?? _defaultUseExternal,
+    final location = initLatLng;
+    final results = await _resolve<List<Address>>(
+      localEndpoint: Api.geoAddresses,
+      backrideEndpoint: "$_backrideApi/geocoder/reserve",
+      queryParameters: {
+        "keyword": keyword,
+        if (location != null) "location": "${location.lat},${location.lng}",
+      },
+      readResult: (response, _) {
+        final addresses = _readAddresses(response);
+        return addresses.isEmpty ? null : addresses;
+      },
     );
-    List<Address> results = [];
-    if (useExternal) {
-      try {
-        final response = await get(
-          "https://backrideph.online/api/geocoder/reserve",
-          queryParameters: {
-            "keyword": keyword,
-            "location": latLng,
-          },
-          includeHeaders: false,
-        );
-        final apiResponse = ApiResponse.fromResponse(response);
-        if (apiResponse.allGood) {
-          return (apiResponse.data).map((e) {
-            final address = Address.fromServerMap(e);
-            address.gMapPlaceId = e["place_id"] ?? "";
-            return address;
-          }).toList();
-        }
-      } catch (_) {}
-      return [];
-    }
-    try {
-      final mainResponse = await get(
-        Api.geoAddresses,
-        queryParameters: {
-          "keyword": keyword,
-          "location": latLng,
-        },
-      );
-      final apiResponse = ApiResponse.fromResponse(mainResponse);
-      if (apiResponse.allGood) {
-        results.addAll(
-          (apiResponse.data).map((e) {
-            final address = Address.fromServerMap(e);
-            address.gMapPlaceId = e["place_id"] ?? "";
-            return address;
-          }),
-        );
-      }
-    } catch (_) {}
-    try {
-      final backrideResponse = await get(
-        "https://backrideph.online/api/geocoder/reserve",
-        queryParameters: {
-          "keyword": keyword,
-          "location": latLng,
-        },
-        includeHeaders: false,
-      );
-
-      final apiResponse = ApiResponse.fromResponse(backrideResponse);
-      if (apiResponse.allGood) {
-        results.addAll(
-          (apiResponse.data).map((e) {
-            final address = Address.fromServerMap(e);
-            address.gMapPlaceId = e["place_id"] ?? "";
-            return address;
-          }),
-        );
-      }
-    } catch (_) {}
-    return results;
+    return results ?? [];
   }
 
   Future<Address> fetchPlaceDetails(Address address) async {
-    final useExternal = isBool(
-      AppStrings.appSettingsObject?["strings"][useExt] ?? _defaultUseExternal,
-    );
-    final apiResult = await get(
-      !useExternal
-          ? Api.baseUrl + Api.geoAddresses
-          : "https://backrideph.online/api/geocoder/reserve",
-      queryParameters: {
-        "place_id": address.gMapPlaceId,
+    final placeId = address.gMapPlaceId;
+    if (placeId == null || placeId.isEmpty) return address;
+
+    final details = await _resolve<Address>(
+      localEndpoint: Api.geoPlaceDetails,
+      backrideEndpoint: "$_backrideApi/geocoder/reserve",
+      queryParameters: {"place_id": placeId},
+      readResult: (response, _) {
+        final body = response.body;
+        if (body is! Map<String, dynamic>) return null;
+
+        final result = Address.fromServerMap(body);
+        return isReadableAddress(result.addressLine) ? result : null;
       },
-      includeHeaders: !useExternal,
     );
-    final apiResponse = ApiResponse.fromResponse(apiResult);
-    if (apiResponse.allGood) {
-      try {
-        return Address.fromServerMap(apiResponse.body as Map<String, dynamic>);
-      } catch (_) {
-        return address;
-      }
-    }
-    return address;
+    return details ?? address;
   }
 
   Future<List<List<double>>> getPolyline(
@@ -160,34 +149,25 @@ class GeocoderService extends HttpService {
     gmaps.LatLng pointB,
     String purpose,
   ) async {
-    final useExternal = isBool(
-      AppStrings.appSettingsObject?["strings"][useExt] ?? _defaultUseExternal,
-    );
-    final endpoint = !useExternal
-        ? Api.geoPolylines
-        : "https://backrideph.online/api/polylines";
-    final queryParameters = <String, dynamic>{
-      "purpose": purpose,
-      "key": AppStrings.googleMapApiKey,
-      "origin": "${pointA.lat},${pointA.lng}",
-      "destination": "${pointB.lat},${pointB.lng}",
-    };
-    try {
-      final apiResult = await get(
-        endpoint,
-        queryParameters: queryParameters,
-        includeHeaders: !useExternal,
-      );
-      final apiResponse = ApiResponse.fromResponse(apiResult);
-      if (apiResponse.allGood) {
-        final encoded = apiResponse.body["data"].toString();
+    final points = await _resolve<List<List<double>>>(
+      localEndpoint: Api.geoPolylines,
+      backrideEndpoint: "$_backrideApi/polylines",
+      queryParameters: {
+        "purpose": purpose,
+        "origin": "${pointA.lat},${pointA.lng}",
+        "destination": "${pointB.lat},${pointB.lng}",
+      },
+      readResult: (response, _) {
+        final body = response.body;
+        if (body is! Map) return null;
+
+        final encoded = body["data"];
+        if (encoded is! String || encoded.isEmpty) return null;
         final decoded = decodeEncodedPolyline(encoded);
-        return decoded;
-      }
-      throw apiResponse.message;
-    } catch (e) {
-      rethrow;
-    }
+        return decoded.isEmpty ? null : decoded;
+      },
+    );
+    return points ?? [];
   }
 
   List<List<double>> decodeEncodedPolyline(String encoded) {

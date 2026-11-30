@@ -5,6 +5,16 @@
     "version": "0.2.0",
     "configurations": [
         {
+            "name": "pt_client (Local API · Chrome)",
+            "request": "launch",
+            "type": "dart",
+            "deviceId": "chrome",
+            "toolArgs": [
+                "--web-hostname=localhost",
+                "--web-port=8080"
+            ]
+        },
+        {
             "name": "pt_client",
             "request": "launch",
             "type": "dart"

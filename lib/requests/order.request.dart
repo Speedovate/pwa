@@ -25,12 +25,16 @@ class OrderRequest extends HttpService {
     return "jpg";
   }
 
-  Future<List<Order>> getOrdersRequest({required int page}) async {
+  Future<List<Order>> getOrdersRequest({
+    required int page,
+    String? status,
+  }) async {
     try {
       final apiResult = await get(
         Api.bookingOrders,
         queryParameters: {
           "page": page,
+          if (status != null) "status": status,
         },
       );
       final apiResponse = ApiResponse.fromResponse(apiResult);

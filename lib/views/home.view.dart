@@ -11,12 +11,15 @@ import 'package:flutter/foundation.dart';
 import 'package:pwa/views/map.view.dart';
 import 'package:pwa/views/load.view.dart';
 import 'package:pwa/utils/functions.dart';
+import 'package:pwa/constants/api.dart';
 import 'package:pwa/constants/images.dart';
 import 'package:pwa/constants/lotties.dart';
 import 'package:pwa/views/login.view.dart';
 import 'package:pwa/constants/strings.dart';
 import 'package:pinch_zoom/pinch_zoom.dart';
 import 'package:pwa/views/history.view.dart';
+import 'package:pwa/views/upcoming_rides.view.dart';
+import 'package:pwa/widgets/schedule_ride_dialog.widget.dart';
 import 'package:pwa/views/partner_panel.view.dart';
 import 'package:pwa/views/profile.view.dart';
 import 'package:pwa/view_models/Load.vm.dart';
@@ -25,6 +28,7 @@ import 'package:pwa/widgets/gmap.widget.dart';
 import 'package:pwa/view_models/home.vm.dart';
 import 'package:pwa/utils/map_types.dart' as gmaps;
 import 'package:pwa/models/address.model.dart';
+import 'package:pwa/models/scheduled_ride_quote.model.dart';
 import 'package:pwa/widgets/button.widget.dart';
 import 'package:pwa/widgets/text_field.widget.dart';
 import 'package:pwa/services/auth.service.dart';
@@ -64,6 +68,7 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
   Timer? _homeMapInteractionDelayTimer;
   gmaps.LatLng? _homeMapCenter;
   bool _isIOSMenuOpen = false;
+  bool _isSubmittingScheduledRide = false;
   String? _activePartnerDisplay;
   bool _hasQueuedAutomaticPartnerDisplays = false;
   bool _isShowingAutomaticPartnerDisplay = false;
@@ -1294,6 +1299,25 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
                   );
                 },
               ),
+            if (_canUseScheduledRides)
+              ListTileWidget(
+                leading: const Icon(
+                  Icons.event_available_outlined,
+                  color: Color(0xFF030744),
+                ),
+                title: const Text(
+                  "Upcoming Rides",
+                  style: TextStyle(color: Color(0xFF030744), fontSize: 15),
+                ),
+                onTap: () async {
+                  _closeHomeDrawer();
+                  if (!isIOSLikeBrowser() &&
+                      (_scaffoldKey.currentState?.isDrawerOpen ?? false)) {
+                    Navigator.of(context).pop();
+                  }
+                  await _navigateWithoutTransition(const UpcomingRidesView());
+                },
+              ),
             if (AuthService.isLoggedIn())
               ListTileWidget(
                 leading: const Icon(
@@ -1811,6 +1835,64 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
         ),
       ),
     );
+  }
+
+  bool get _canUseScheduledRides =>
+      Api.scheduledRidesEnabled &&
+      AuthService.isLoggedIn() &&
+      !AuthService.inReviewMode() &&
+      !isBool(AuthService.currentUser?.isProvider);
+
+  Widget _buildScheduleRideButton(HomeViewModel vm) {
+    if (!_canUseScheduledRides ||
+        vm.ongoingOrder != null ||
+        pickupAddress == null ||
+        dropoffAddress == null ||
+        vm.selectedVehicle == null ||
+        locUnavailable ||
+        vm.busy(vm.vehicleTypes)) {
+      return const SizedBox.shrink();
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+      child: SizedBox(
+        width: double.infinity,
+        child: OutlinedButton.icon(
+          icon: const Icon(Icons.schedule),
+          label: const Text("Schedule Ride"),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: const Color(0xFF007BFF),
+            backgroundColor: Colors.white,
+            minimumSize: const Size(0, 44),
+          ),
+          onPressed: _isSubmittingScheduledRide ? null : () => _scheduleRide(vm),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _scheduleRide(HomeViewModel vm) async {
+    if (_isSubmittingScheduledRide) return;
+
+    final selection = await showDialog<ScheduledRideSelection>(
+      context: context,
+      builder: (context) => ScheduleRideDialog(loadQuote: vm.quoteScheduledRide),
+    );
+    if (selection == null || !mounted || _isSubmittingScheduledRide) return;
+
+    setState(() => _isSubmittingScheduledRide = true);
+    try {
+      if (await vm.placeNewOrder(
+            scheduledPickup: selection.pickup,
+            scheduledQuote: selection.quote,
+          ) &&
+          mounted) {
+        await _navigateWithoutTransition(const UpcomingRidesView());
+      }
+    } finally {
+      if (mounted) setState(() => _isSubmittingScheduledRide = false);
+    }
   }
 
   void _showPaymentMethodDialog(HomeViewModel vm) {
@@ -4750,7 +4832,9 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
                                                                       null) {
                                                                     if (!vm.busy(
                                                                         vm.vehicleTypes)) {
-                                                                      vm.processNewOrder();
+                                                                      if (!_isSubmittingScheduledRide) {
+                                                                        vm.processNewOrder();
+                                                                      }
                                                                     }
                                                                   } else if (((vm.ongoingOrder?.status ?? "")
                                                                               .trim()
@@ -4897,6 +4981,7 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
                                                       ),
                                                     ),
                                                   ),
+                                                  _buildScheduleRideButton(vm),
                                                   const SizedBox(
                                                     height:
                                                         bottomSheetBottomSpacing,

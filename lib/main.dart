@@ -1,4 +1,5 @@
 import 'package:get/get.dart';
+import 'package:intl/date_symbol_data_local.dart';
 import 'package:pwa/utils/data.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -11,6 +12,7 @@ import 'package:pwa/services/connection_banner.service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await initializeDateFormatting();
   await StartupService.waitForFirebaseReady();
   await StartupService.ensurePrefsReady();
   await loadNotificationDiagnosticsLog();

@@ -324,7 +324,7 @@ class HttpService {
   }
 
   String _buildUri(String url) {
-    return url.startsWith("https")
+    return url.startsWith("http://") || url.startsWith("https://")
         ? url
         : "$host${url.startsWith("/") ? "" : "/"}$url";
   }

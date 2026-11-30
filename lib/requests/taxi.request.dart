@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:pwa/utils/data.dart';
 import 'package:pwa/constants/api.dart';
 import 'package:pwa/models/order.model.dart';
+import 'package:pwa/models/scheduled_ride_quote.model.dart';
 import 'package:pwa/models/driver.model.dart';
 import 'package:pwa/models/address.model.dart';
 import 'package:pwa/models/coupon.model.dart';
@@ -98,10 +99,11 @@ class TaxiRequest extends HttpService {
     }
   }
 
-  Future<Order?> lastOrderRequest() async {
+  Future<Order?> lastOrderRequest({int? orderId}) async {
     try {
       final apiResult = await get(
         Api.bookingLast,
+        queryParameters: orderId == null ? null : {"order_id": orderId},
       );
       final apiResponse = ApiResponse.fromResponse(apiResult);
       final orderData = apiResponse.body["order"];
@@ -189,6 +191,47 @@ class TaxiRequest extends HttpService {
     } catch (e) {
       throw e.toString();
     }
+  }
+
+  Future<({int pricingProfileId, double subTotal})> scheduledRideFareRequest({
+    required Address pickup,
+    required Address dropoff,
+    required int vehicleTypeId,
+    required DateTime pickupAt,
+  }) async {
+    final result = await get(
+      Api.bookingPricing,
+      queryParameters: {
+        "booking_mode": "scheduled",
+        "vehicle_type_id": vehicleTypeId,
+        "pickup": "${pickup.coordinates.latitude},${pickup.coordinates.longitude}",
+        "dropoff": "${dropoff.coordinates.latitude},${dropoff.coordinates.longitude}",
+        ...scheduledPickupParameters(pickupAt),
+      },
+    );
+    final response = ApiResponse.fromResponse(result);
+    if (!response.allGood) {
+      throw ScheduledRideQuoteException(
+        scheduledRideRejectionMessage(response.code, response.message) ??
+            scheduledFareUnavailableMessage,
+      );
+    }
+
+    final data = response.data;
+    if (data.length == 1 && data.first is Map<String, dynamic>) {
+      final quote = data.first as Map<String, dynamic>;
+      final profileId = quote["pricing_profile_id"];
+      final total = quote["total"];
+      if (quote["id"] == vehicleTypeId &&
+          profileId is int &&
+          profileId > 0 &&
+          total is num &&
+          total.isFinite &&
+          total >= 0) {
+        return (pricingProfileId: profileId, subTotal: total.toDouble());
+      }
+    }
+    throw const ScheduledRideQuoteException(scheduledFareUnavailableMessage);
   }
 
   Future<Coupon> coupon(String code) async {

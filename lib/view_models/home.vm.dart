@@ -11,10 +11,12 @@ import 'package:pwa/utils/data.dart';
 import 'package:flutter/material.dart';
 import 'package:pwa/utils/functions.dart';
 import 'package:pwa/views/chat.view.dart';
+import 'package:pwa/constants/api.dart';
 import 'package:pwa/constants/lotties.dart';
 import 'package:pwa/constants/strings.dart';
 import 'package:pwa/utils/map_types.dart' as gmaps;
 import 'package:pwa/models/order.model.dart';
+import 'package:pwa/models/scheduled_ride_quote.model.dart';
 import 'package:pwa/view_models/gmap.vm.dart';
 import 'package:pwa/view_models/load.vm.dart';
 import 'package:pwa/models/address.model.dart';
@@ -553,6 +555,12 @@ class HomeViewModel extends GMapViewModel {
     _delayedSignalRefreshTimer = null;
   }
 
+  Future<Order?> _requestTripForRecovery(int orderId) {
+    return taxiRequest.lastOrderRequest(
+      orderId: Api.scheduledRidesEnabled && orderId > 0 ? orderId : null,
+    );
+  }
+
   Future<bool> _restoreCompletedReceiptOrderForCurrentBooking() async {
     _cacheDeliveredReceiptOrderIfValid(ongoingOrder);
     if (_isValidCompletedReceiptOrder(deliveredReceiptOrder) &&
@@ -562,7 +570,7 @@ class HomeViewModel extends GMapViewModel {
       return true;
     }
     try {
-      final lastOrder = await taxiRequest.lastOrderRequest();
+      final lastOrder = await _requestTripForRecovery(bookingId);
       if (_isValidCompletedReceiptOrder(lastOrder) &&
           lastOrder?.id == bookingId) {
         ongoingOrder = lastOrder;
@@ -2248,13 +2256,69 @@ class HomeViewModel extends GMapViewModel {
     }
   }
 
-  placeNewOrder({
+  Future<ScheduledRideQuote> quoteScheduledRide(DateTime pickupAt) async {
+    final pickup = pickupAddress;
+    final dropoff = dropoffAddress;
+    final vehicleTypeId = selectedVehicle?.id;
+    if (pickup == null || dropoff == null || vehicleTypeId == null) {
+      throw "Select a pickup, drop-off and vehicle before scheduling.";
+    }
+
+    final quote = await taxiRequest.scheduledRideFareRequest(
+      pickup: pickup,
+      dropoff: dropoff,
+      vehicleTypeId: vehicleTypeId,
+      pickupAt: pickupAt,
+    );
+    final coupon = appliedCoupon;
+    var estimatedDiscount = 0.0;
+    if (coupon != null) {
+      try {
+        estimatedDiscount = _resolveCouponDiscountAmount(coupon, quote.subTotal);
+      } catch (_) {
+        // The booking endpoint still validates promo eligibility.
+      }
+    }
+    final total = (quote.subTotal - estimatedDiscount).clamp(0.0, quote.subTotal).toDouble();
+    final scheduledPaymentId = _hasManualPaymentMethodOverride
+        ? paymentId
+        : (gLoad?.balance ?? 0) >= total
+            ? 8
+            : 1;
+
+    return (
+      vehicleTypeId: vehicleTypeId,
+      pricingProfileId: quote.pricingProfileId,
+      subTotal: quote.subTotal,
+      discount: quote.subTotal - total,
+      total: total,
+      paymentId: scheduledPaymentId,
+    );
+  }
+
+  Future<bool> placeNewOrder({
     bool manageLoading = true,
+    DateTime? scheduledPickup,
+    ScheduledRideQuote? scheduledQuote,
   }) async {
+    if (scheduledPickup != null &&
+        (!Api.scheduledRidesEnabled ||
+            scheduledQuote == null ||
+            scheduledQuote.vehicleTypeId != selectedVehicle?.id ||
+            ongoingOrder != null ||
+            pickupAddress == null ||
+            dropoffAddress == null ||
+            pickupAddress?.latLng == dropoffAddress?.latLng ||
+            selectedVehicle == null ||
+            travelTime(selectedVehicle?.kmDistance ?? 0) == "0 secs" ||
+            locUnavailable)) {
+      showError("Select an available pickup and drop-off route.");
+      return false;
+    }
     _shouldSuppressAutomaticPartnerDisplays = true;
     notifyListeners();
     final resolvedBookingPayableFare = _resolvedBookingPayableFare;
-    dynamic params = isBool(AuthService.currentUser?.isProvider)
+    final Map<String, dynamic> params = isBool(AuthService.currentUser?.isProvider)
         ? {
             "tip": 0.0,
             "total": resolvedBookingPayableFare,
@@ -2321,6 +2385,18 @@ class HomeViewModel extends GMapViewModel {
               "address": dropoffAddress?.addressLine,
             },
           };
+    if (scheduledPickup != null && scheduledQuote != null) {
+      params.addAll({
+        "booking_mode": "scheduled",
+        ...scheduledPickupParameters(scheduledPickup),
+        "quoted_pricing_profile_id": scheduledQuote.pricingProfileId,
+        "quoted_sub_total": scheduledQuote.subTotal,
+        "sub_total": scheduledQuote.subTotal,
+        "discount": scheduledQuote.discount,
+        "total": scheduledQuote.total,
+        "payment_method_id": scheduledQuote.paymentId,
+      });
+    }
     if (manageLoading) {
       AlertService().showLoading();
     }
@@ -2331,22 +2407,40 @@ class HomeViewModel extends GMapViewModel {
       if (manageLoading) {
         AlertService().stopLoading(forceStop: true);
       }
-      if (apiResponse.allGood) {
-        cHeaders = null;
-        notifyListeners();
-        await getOngoingOrder(forceStop: true);
-      } else {
+      if (!apiResponse.allGood) {
         _shouldSuppressAutomaticPartnerDisplays = false;
         notifyListeners();
-        showError(apiResponse.message);
+        final message = scheduledPickup == null
+            ? apiResponse.message
+            : scheduledRideRejectionMessage(apiResponse.code, apiResponse.message) ??
+                scheduledRideUnconfirmedMessage;
+        showError(message);
+        return false;
       }
+      cHeaders = null;
+      if (scheduledPickup != null) {
+        _shouldSuppressAutomaticPartnerDisplays = false;
+        notifyListeners();
+        final body = apiResponse.body;
+        final order = body is Map<String, dynamic> ? body["order"] : null;
+        if (order is Map<String, dynamic> && order["status"] == "scheduled") {
+          return true;
+        }
+        await getOngoingOrder(forceStop: true);
+        showError(scheduledRideUnconfirmedMessage);
+        return false;
+      }
+      notifyListeners();
+      await getOngoingOrder(forceStop: true);
+      return true;
     } catch (e) {
       if (manageLoading) {
         AlertService().stopLoading(forceStop: true);
       }
       _shouldSuppressAutomaticPartnerDisplays = false;
       notifyListeners();
-      showError(e);
+      showError(scheduledPickup == null ? e : scheduledRideUnconfirmedMessage);
+      return false;
     }
   }
 
@@ -3399,8 +3493,11 @@ class HomeViewModel extends GMapViewModel {
             if (lastStatus != ongoingOrder?.status) {
               _cacheDeliveredReceiptOrderIfValid(ongoingOrder);
               try {
-                final lastOrder = await taxiRequest.lastOrderRequest();
-                if (_isValidCompletedReceiptOrder(lastOrder)) {
+                final receiptOrderId = ongoingOrder?.id ?? bookingId;
+                final lastOrder = await _requestTripForRecovery(receiptOrderId);
+                if (_isValidCompletedReceiptOrder(lastOrder) &&
+                    (!Api.scheduledRidesEnabled ||
+                        lastOrder?.id == receiptOrderId)) {
                   ongoingOrder = lastOrder;
                   deliveredReceiptOrder = lastOrder;
                 } else if (_isValidCompletedReceiptOrder(
@@ -3447,7 +3544,7 @@ class HomeViewModel extends GMapViewModel {
       if (bookingId != 0) {
         Order? lastOrder;
         try {
-          lastOrder = await taxiRequest.lastOrderRequest();
+          lastOrder = await _requestTripForRecovery(bookingId);
         } catch (_) {
           lastOrder = null;
         }

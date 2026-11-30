@@ -234,7 +234,9 @@ class _OrderListItemState extends State<OrderListItem> {
                         child: Text(
                           () {
                             final status = widget.order.status;
-                            if (status == "pending") {
+                            if (status == "scheduled") {
+                              return "Scheduled";
+                            } else if (status == "pending") {
                               return "Searching";
                             } else if (status == "preparing") {
                               return "Waiting";

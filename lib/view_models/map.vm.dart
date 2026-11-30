@@ -409,18 +409,22 @@ class MapViewModel extends BaseViewModel {
                 double.parse("${target.lng}"),
               ),
             );
+            if (addresses.isEmpty) {
+              throw const FormatException("No address found for this pin.");
+            }
+            final resolvedAddress = addresses.first;
             final Address address = Address(
-              addressLine: addresses.first.addressLine,
-              countryName: addresses.first.countryName,
-              countryCode: addresses.first.countryCode,
-              featureName: addresses.first.featureName,
-              postalCode: addresses.first.postalCode,
-              adminArea: addresses.first.adminArea,
-              subAdminArea: addresses.first.subAdminArea,
-              subLocality: addresses.first.subLocality,
-              thoroughfare: addresses.first.thoroughfare,
-              subThoroughfare: addresses.first.subThoroughfare,
-              gMapPlaceId: addresses.first.gMapPlaceId,
+              addressLine: resolvedAddress.addressLine,
+              countryName: resolvedAddress.countryName,
+              countryCode: resolvedAddress.countryCode,
+              featureName: resolvedAddress.featureName,
+              postalCode: resolvedAddress.postalCode,
+              adminArea: resolvedAddress.adminArea,
+              subAdminArea: resolvedAddress.subAdminArea,
+              subLocality: resolvedAddress.subLocality,
+              thoroughfare: resolvedAddress.thoroughfare,
+              subThoroughfare: resolvedAddress.subThoroughfare,
+              gMapPlaceId: resolvedAddress.gMapPlaceId,
               coordinates: Coordinates(
                 double.parse("${target.lat}"),
                 double.parse("${target.lng}"),
@@ -440,10 +444,7 @@ class MapViewModel extends BaseViewModel {
               return;
             }
             _setSelectedAddressSafely(Address(
-              coordinates: Coordinates(
-                double.parse("${initLatLng?.lat ?? defaultLatLng.lat}"),
-                double.parse("${initLatLng?.lng ?? defaultLatLng.lng}"),
-              ),
+              coordinates: Coordinates(target.lat, target.lng),
             ));
             _setVisualPlaceholderSafely(null);
             ApiResponse apiResponse =
@@ -455,9 +456,11 @@ class MapViewModel extends BaseViewModel {
               mapUnavailable = true;
             }
             showError(
-              apiResponse.message.contains("service")
+              !apiResponse.allGood
                   ? "Please try another location"
-                  : e,
+                  : e is FormatException
+                      ? e.message
+                      : e,
             );
           }
           if (gVehicleTypes.isEmpty) {

@@ -1,7 +1,11 @@
 class Api {
-  static String get baseUrl {
-    return "https://ppctoda.com/api";
-  }
+  static const _localBaseUrl = "http://127.0.0.1:8000/api";
+
+  // Temporary local testing. Restore "https://ppctoda.com/api" after testing.
+  static const baseUrl = _localBaseUrl;
+
+  static const isLocalBackend = baseUrl == _localBaseUrl;
+  static const scheduledRidesEnabled = isLocalBackend;
 
   static const fcm = "/fcm";
 
@@ -15,6 +19,7 @@ class Api {
   static const geoPolylines = "/geo/v2/polylines";
   static const geoAddresses = "/geo/v2/addresses";
   static const geoCoordinates = "/geo/v2/coordinates";
+  static const geoPlaceDetails = "/geo/addresses";
 
   /// Load
   static const loadBuy = "/load/buy";

@@ -31,6 +31,8 @@ class Order {
   String? status;
   String? reason;
   String? formattedDate;
+  String? pickupDate;
+  String? pickupTime;
   String? paymentStatus;
   String? cancelledByWho;
   String? verificationCode;
@@ -62,6 +64,8 @@ class Order {
     this.status,
     this.reason,
     this.formattedDate,
+    this.pickupDate,
+    this.pickupTime,
     this.paymentStatus,
     this.cancelledByWho,
     this.verificationCode,
@@ -104,6 +108,8 @@ class Order {
         status: parseString(json?["status"], "status"),
         reason: parseString(json?["reason"], "reason"),
         formattedDate: parseString(json?["formatted_date"], "formatted_date"),
+        pickupDate: parseString(json?["pickup_date"], "pickup_date"),
+        pickupTime: parseString(json?["pickup_time"], "pickup_time"),
         paymentStatus: parseString(json?["payment_status"], "payment_status"),
         cancelledByWho:
             parseString(json?["cancelled_by_who"], "cancelled_by_who"),
@@ -150,6 +156,8 @@ class Order {
         "status": status,
         "reason": reason,
         "formatted_date": formattedDate,
+        if (pickupDate != null) "pickup_date": pickupDate,
+        if (pickupTime != null) "pickup_time": pickupTime,
         "payment_status": paymentStatus,
         "cancelled_by_who": cancelledByWho,
         "verification_code": verificationCode,
