@@ -1,12 +1,10 @@
 // ignore_for_file: depend_on_referenced_packages
 
 import 'dart:async';
+import 'package:pwa/requests/load.request.dart';
 import 'dart:convert';
 import 'package:dash_chat_2/dash_chat_2.dart';
-import 'package:cloud_firestore/cloud_firestore.dart'
-    show SetOptions, Timestamp;
 import 'package:get/get.dart';
-import 'package:intl/intl.dart';
 import 'package:pwa/utils/data.dart';
 import 'package:flutter/material.dart';
 import 'package:pwa/utils/functions.dart';
@@ -55,22 +53,18 @@ class HomeViewModel extends GMapViewModel {
   bool showAnalytics = false;
   bool isUpdatingRequestCancellation = false;
   bool isSendingQuickChat = false;
-  Map<String, dynamic>? user;
-  Map<String, dynamic>? partner;
   Map<String, dynamic>? order;
   VehicleType? selectedVehicle;
   Map<String, dynamic>? cHeaders;
   double driverPositionRotation = 0;
   List<VehicleType> vehicleTypes = [];
   StreamSubscription? userUpdateStream;
-  StreamSubscription? partnerUpdateStream;
   StreamSubscription? orderUpdateStream;
   AuthRequest authRequest = AuthRequest();
   SettingsRequest settingsRequest = SettingsRequest();
   Future<void>? _initialOngoingOrderFuture;
   bool isResolvingInitialOngoingOrder = false;
   bool _isDraggingOngoingMap = false;
-  bool _isRefreshingPartnerTodayAmount = false;
   bool _isSyncingDriverLocation = false;
   bool _isRefreshingOngoingOrderFromSignal = false;
   bool _hasPendingSignalRefresh = false;
@@ -85,6 +79,8 @@ class HomeViewModel extends GMapViewModel {
   bool _hasManualPaymentMethodOverride = false;
   double? _pendingStatusFareVisualOverride;
   double? _pendingBookingFareOverride;
+  double? _submittingBookingFare;
+  ({int orderId, double amount})? _submittedBookingFare;
   double? _pendingOngoingOrderFareOverride;
   String? _activeOrderStreamCode;
   String? _lastProcessedOrderSnapshotKey;
@@ -94,6 +90,7 @@ class HomeViewModel extends GMapViewModel {
   String? _latestFirestoreCancelRequestStatus;
   bool? _latestFirestoreUserSeen;
   String? _latestFirestoreDriverMessage;
+  Object? _driverMessageRevision;
   String? _latchedUnreadHomePreviewKey;
   String? _acknowledgedHomePreviewKey;
   DateTime? _lastDriverSyncOrderRefreshAt;
@@ -164,32 +161,14 @@ class HomeViewModel extends GMapViewModel {
         receiptOrder.id == bookingId;
   }
 
-  double _resolvedProviderGuestMarkupForHome(Order? order) {
-    if (!isBool(AuthService.currentUser?.isProvider) || order == null) {
-      return 0;
-    }
-    final orderMarkupAmount = order.resolvedMarkupAmount;
-    if (orderMarkupAmount > 0) {
-      return orderMarkupAmount;
-    }
-    if (order.appearsToBeProviderGuestFare) {
-      return providerMarkupAmount > 0 ? providerMarkupAmount : 0;
-    }
-    return 0;
-  }
-
-  double resolvedProviderGuestMarkupForDisplay(Order? order) {
-    return _resolvedProviderGuestMarkupForHome(order);
-  }
-
   double resolvedVisibleOrderFareForDisplay(Order? order) {
-    if (order == null) {
-      return 0;
-    }
-    final guestMarkupAmount = resolvedProviderGuestMarkupForDisplay(order);
-    return guestMarkupAmount > 0
-        ? (order.total ?? 0) + guestMarkupAmount
-        : (order.total ?? 0);
+    if (order == null) return 0;
+    final code = order.code;
+    final legacyMarkup = code != null && code == _activeOrderStreamCode &&
+            order.needsLegacyFareMetadata
+        ? parseDouble(this.order?["markup_amount"], "markup_amount") ?? 0.0
+        : 0.0;
+    return order.visiblePayableFare(fallbackMarkupAmount: legacyMarkup);
   }
 
   double get displayedCompletedReceiptFare {
@@ -232,7 +211,7 @@ class HomeViewModel extends GMapViewModel {
         normalizedMessage.toLowerCase() == "null") {
       return null;
     }
-    return "$orderCode|$normalizedMessage";
+    return "$orderCode|${_driverMessageRevision ?? ""}|$normalizedMessage";
   }
 
   void _acknowledgeHomeChatPreviewLocally() {
@@ -264,6 +243,8 @@ class HomeViewModel extends GMapViewModel {
       return;
     }
     final orderCode = ongoingOrder?.code?.trim();
+    _acknowledgeHomeChatPreviewLocally();
+    notifyListeners();
     if (syncRemote && orderCode != null && orderCode.isNotEmpty) {
       try {
         await fbStore.collection("orders").doc(orderCode).update(
@@ -273,8 +254,6 @@ class HomeViewModel extends GMapViewModel {
         );
       } catch (_) {}
     }
-    _acknowledgeHomeChatPreviewLocally();
-    notifyListeners();
   }
 
   String _normalizeOrderStatus(String? status) {
@@ -371,7 +350,9 @@ class HomeViewModel extends GMapViewModel {
     if (!_isMeaningfulOrderStatus(latestSignalStatus)) {
       return false;
     }
-    if (latestSignalStatus == "cancelled" || latestSignalStatus == "failed") {
+    if (latestSignalStatus == "cancelled" ||
+        latestSignalStatus == "failed" ||
+        isCompletedReceiptStatus(latestSignalStatus)) {
       return false;
     }
 
@@ -553,25 +534,42 @@ class HomeViewModel extends GMapViewModel {
     _delayedSignalRefreshTimer = null;
   }
 
-  Future<bool> _restoreCompletedReceiptOrderForCurrentBooking() async {
-    _cacheDeliveredReceiptOrderIfValid(ongoingOrder);
-    if (_isValidCompletedReceiptOrder(deliveredReceiptOrder) &&
-        deliveredReceiptOrder?.id == bookingId) {
-      ongoingOrder = deliveredReceiptOrder;
-      lastStatus = ongoingOrder?.status;
-      return true;
-    }
+  Future<Order?> _fetchCompletedReceipt(int orderId) async {
     try {
       final lastOrder = await taxiRequest.lastOrderRequest();
-      if (_isValidCompletedReceiptOrder(lastOrder) &&
-          lastOrder?.id == bookingId) {
-        ongoingOrder = lastOrder;
-        deliveredReceiptOrder = lastOrder;
-        lastStatus = ongoingOrder?.status;
-        return true;
+      if (lastOrder?.id == orderId &&
+          _isValidCompletedReceiptOrder(lastOrder)) {
+        return lastOrder;
       }
     } catch (_) {}
-    return false;
+    return null;
+  }
+
+  Future<bool> _restoreCompletedReceiptOrderForCurrentBooking({
+    bool requireFresh = false,
+  }) async {
+    final orderId = bookingId;
+    if (orderId == 0) return false;
+
+    final receipt = await _fetchCompletedReceipt(orderId);
+    if (bookingId != orderId) return false;
+
+    if (receipt != null) {
+      ongoingOrder = receipt;
+      deliveredReceiptOrder = receipt;
+      lastStatus = receipt.status;
+      return true;
+    }
+    if (requireFresh) return false;
+
+    _cacheDeliveredReceiptOrderIfValid(ongoingOrder);
+    if (!_isValidCompletedReceiptOrder(deliveredReceiptOrder) ||
+        deliveredReceiptOrder?.id != orderId) {
+      return false;
+    }
+    ongoingOrder = deliveredReceiptOrder;
+    lastStatus = ongoingOrder?.status;
+    return true;
   }
 
   bool _isCancelledStatusMismatch({
@@ -653,9 +651,9 @@ class HomeViewModel extends GMapViewModel {
       final pickupDropoffSubtotal =
           availableDriver?.pickupDropoffSubtotal ?? selectedVehicle?.total ?? 0;
       final baseFare = pickupDropoffSubtotal +
-          _providerBundleFee -
+          _partnerFee -
           _resolvedProviderStaffWholePesoDiscount(
-            rawSubTotal: (selectedVehicle?.total ?? 0) + _providerBundleFee,
+            rawSubTotal: (selectedVehicle?.total ?? 0) + _partnerFee,
           );
       if (baseFare > 0) {
         return baseFare;
@@ -669,17 +667,21 @@ class HomeViewModel extends GMapViewModel {
   }
 
   double get displayedPreBookingFare {
+    final quotedFare = _submittingBookingFare ?? _pendingBookingFareOverride;
+    if (quotedFare != null) return quotedFare;
     if (selectedVehicle == null) {
       return _resolvedBookingPayableFare;
     }
     if (isBool(AuthService.currentUser?.isProvider) &&
         providerRiderTypeId == 8) {
-      final providerBundleAdjustedSubTotal =
-          (selectedVehicle?.total ?? 0) + _providerBundleFee;
-      final displayFare = providerBundleAdjustedSubTotal -
-          _resolvedProviderStaffWholePesoDiscount(
-            rawSubTotal: providerBundleAdjustedSubTotal,
-          );
+      final subTotalWithPartnerFee =
+          (selectedVehicle?.total ?? 0) + _partnerFee;
+      final displayFare = _normalizeWholePeso(
+        subTotalWithPartnerFee -
+            _resolvedProviderStaffWholePesoDiscount(
+              rawSubTotal: subTotalWithPartnerFee,
+            ),
+      );
       if (displayFare > 0) {
         return displayFare;
       }
@@ -688,6 +690,9 @@ class HomeViewModel extends GMapViewModel {
   }
 
   double get displayedOngoingOrderPayableFare {
+    if (ongoingOrder?.usesBackendPartnerFare == true) {
+      return currentOngoingOrderPayableFare;
+    }
     final overrideFare = _pendingOngoingOrderFareOverride;
     if (overrideFare != null && overrideFare > currentOngoingOrderPayableFare) {
       return overrideFare;
@@ -696,7 +701,15 @@ class HomeViewModel extends GMapViewModel {
   }
 
   double get displayedPendingDriverOngoingOrderFare {
-    if (ongoingOrder == null) {
+    final submittedFare = _submittedBookingFare;
+    if (submittedFare != null && submittedFare.orderId == ongoingOrder?.id) {
+      final payableFare = currentOngoingOrderPayableFare;
+      return payableFare >= submittedFare.amount
+          ? payableFare
+          : submittedFare.amount;
+    }
+    if (ongoingOrder == null ||
+        ongoingOrder?.usesBackendPartnerFare == true) {
       return displayedOngoingOrderPayableFare;
     }
     if (!_isPendingWithoutDriverFareOverrideStatus(ongoingOrder?.status)) {
@@ -727,23 +740,6 @@ class HomeViewModel extends GMapViewModel {
   bool _isPendingWithoutDriverFareOverrideStatus(String? status) {
     final normalized = _normalizeOrderStatus(status);
     return normalized == "pending" || normalized == "preparing";
-  }
-
-  bool _shouldWriteProviderGuestMarkupToFirestore() {
-    if (!isBool(AuthService.currentUser?.isProvider)) {
-      return false;
-    }
-    final order = ongoingOrder;
-    if (order == null) {
-      return false;
-    }
-    if (order.appearsToBeProviderStaffFare) {
-      return false;
-    }
-    if (order.appearsToBeProviderGuestFare) {
-      return providerMarkupAmount > 0;
-    }
-    return false;
   }
 
   bool get _hasAssignedOngoingDriver {
@@ -825,9 +821,9 @@ class HomeViewModel extends GMapViewModel {
       final driverTotal = availableDriver?.total ?? 0;
       if (driverTotal > 0) {
         final acceptedFare = driverTotal +
-            _providerBundleFee -
+            _partnerFee -
             _resolvedProviderStaffWholePesoDiscount(
-              rawSubTotal: (selectedVehicle?.total ?? 0) + _providerBundleFee,
+              rawSubTotal: (selectedVehicle?.total ?? 0) + _partnerFee,
             );
         return acceptedFare > 0 ? acceptedFare : 0;
       }
@@ -969,21 +965,26 @@ class HomeViewModel extends GMapViewModel {
   }
 
   double get _resolvedBookingPayableFare {
-    return _pendingBookingFareOverride ??
+    final fare = _pendingBookingFareOverride ??
         totalAmountNotifier.value ??
         total ??
         selectedVehicle?.total ??
         0.0;
+    return isBool(AuthService.currentUser?.isProvider)
+        ? _normalizeWholePeso(fare)
+        : fare;
   }
 
   void _applyPendingDriverDistantFareToOngoingOrder() {
     final overrideFare = _pendingOngoingOrderFareOverride;
-    if (ongoingOrder == null || overrideFare == null) {
+    if (ongoingOrder == null ||
+        overrideFare == null ||
+        ongoingOrder?.usesBackendPartnerFare == true) {
       return;
     }
     final hasOrderSubTotal = (ongoingOrder?.subTotal ?? 0) > 0;
-    final guestMarkupAmount = _resolvedProviderGuestMarkupForHome(ongoingOrder);
-    final normalizedTotal = hasOrderSubTotal
+    final guestMarkupAmount = ongoingOrder?.visibleProviderGuestMarkupAmount() ?? 0;
+    final normalizedTotal = ongoingOrder?.taxiOrder?.partnerMarkupInTotal == true || hasOrderSubTotal
         ? overrideFare
         : guestMarkupAmount > 0
             ? overrideFare - guestMarkupAmount
@@ -1040,7 +1041,10 @@ class HomeViewModel extends GMapViewModel {
       return false;
     }
     final status = _normalizeOrderStatus(ongoingOrder?.status);
-    return status == "pending" || status == "preparing" || status == "ready";
+    return (status == "pending" ||
+            status == "preparing" ||
+            status == "ready") &&
+        canOpenCancelFlow;
   }
 
   bool get isOngoingOrderStatusUncertain {
@@ -1111,9 +1115,6 @@ class HomeViewModel extends GMapViewModel {
         !AuthService.isLoggedIn();
     isAd1Seen = StorageService.prefs?.getBool("is_ad_1_seen") ??
         !AuthService.isLoggedIn();
-    if (isBool(AuthService.currentUser?.isProvider)) {
-      paymentId = providerPaymentId;
-    }
     notifyListeners();
     if (AuthService.isLoggedIn()) {
       if (ongoingOrder == null) {
@@ -1122,23 +1123,7 @@ class HomeViewModel extends GMapViewModel {
       await LoadViewModel().getLoadBalance();
       syncAutomaticPaymentMethodForCurrentBooking();
       startListeningToUser();
-      startListeningToPartner();
-      try {
-        final userDoc = await fbStore
-            .collection(
-              "users",
-            )
-            .doc(AuthService.currentUser?.id.toString())
-            .get();
-        final docRef = userDoc.reference;
-        if (userDoc.data() == null) {
-          docRef.set(
-            {
-              "id": AuthService.currentUser?.id,
-            },
-          );
-        }
-      } catch (_) {}
+      unawaited(_refreshBackendPartnerMarkup());
     }
     notifyListeners();
   }
@@ -1429,10 +1414,10 @@ class HomeViewModel extends GMapViewModel {
   }
 
   double _normalizeWholePeso(double value) {
-    return value.floorToDouble();
+    return ((value * 100).round() / 100).floorToDouble();
   }
 
-  double get _providerBundleFee => 20.0;
+  double get _partnerFee => selectedVehicle?.partnerFee ?? 0.0;
 
   String get paymentMethodLabel => paymentId == 1 ? "Cash" : "Load";
 
@@ -1643,34 +1628,30 @@ class HomeViewModel extends GMapViewModel {
     bool notify = true,
   }) {
     final rawSubTotal = selectedVehicle?.total ?? 0;
-    final providerBundleAdjustedSubTotal = rawSubTotal + _providerBundleFee;
+    final subTotalWithPartnerFee = rawSubTotal + _partnerFee;
     if (isBool(AuthService.currentUser?.isProvider)) {
-      subTotal = providerBundleAdjustedSubTotal;
+      subTotal = subTotalWithPartnerFee;
       if (providerRiderTypeId == 8) {
         final coupon = providerStaffCoupon;
         double nextDiscount = 0;
-        if (providerBundleAdjustedSubTotal > 0 && coupon != null) {
+        if (subTotalWithPartnerFee > 0 && coupon != null) {
           try {
             nextDiscount = _resolvedProviderStaffWholePesoDiscount(
-              rawSubTotal: providerBundleAdjustedSubTotal,
+              rawSubTotal: subTotalWithPartnerFee,
             );
           } catch (_) {
             providerStaffCoupon = null;
             nextDiscount = 0;
             unawaited(_ensureProviderStaffCoupon());
           }
-        } else if (providerBundleAdjustedSubTotal > 0) {
+        } else if (subTotalWithPartnerFee > 0) {
           unawaited(_ensureProviderStaffCoupon());
         }
         discount = nextDiscount;
-        total = _normalizeWholePeso(
-          providerBundleAdjustedSubTotal - (discount ?? 0),
-        );
+        total = subTotalWithPartnerFee - (discount ?? 0);
       } else {
         discount = 0;
-        total = _normalizeWholePeso(
-          providerBundleAdjustedSubTotal + providerMarkupAmount,
-        );
+        total = subTotalWithPartnerFee + providerMarkupAmount;
       }
     } else {
       subTotal = rawSubTotal;
@@ -1717,45 +1698,96 @@ class HomeViewModel extends GMapViewModel {
   }
 
   double get providerMarkupAmount {
-    final value = partner?["markup_amount"] ?? user?["markup_amount"] ?? 0;
+    final quotedMarkup = selectedVehicle?.partnerMarkupAmount;
+    if (quotedMarkup != null) return quotedMarkup;
+    final value = _backendPartnerMarkup?["markup_amount"] ?? 0;
     if (value is num) {
       return value.toDouble();
     }
     return double.tryParse("$value") ?? 0;
   }
 
-  double get providerTodayAmount {
-    final value = user?["today_amount"] ?? partner?["today_amount"] ?? 0;
-    if (value is num) {
-      return value.toDouble();
+  Map<String, dynamic>? _backendPartnerMarkup;
+  int _partnerMarkupRequest = 0;
+
+  Future<void> _refreshBackendPartnerMarkup() async {
+    final userId = AuthService.currentUser?.id;
+    if (userId == null) return;
+    final request = ++_partnerMarkupRequest;
+    try {
+      final data = await LoadRequest().bookingMarkup(perPage: 1);
+      final currentUser = AuthService.currentUser;
+      if (disposed ||
+          request != _partnerMarkupRequest ||
+          currentUser?.id != userId) {
+        return;
+      }
+
+      final previousMarkup = providerMarkupAmount;
+      final previousPaymentId = paymentId;
+      final wasProvider = isBool(currentUser?.isProvider);
+      final status = data["is_provider"];
+      if (currentUser != null && status is bool) {
+        final brand = data["brand"] as String?;
+        if (currentUser.rawIsProvider != status || currentUser.partnerName != brand) {
+          await AuthService().saveUserToStorage(jsonEncode({
+            ...currentUser.toJson(),
+            "is_provider": status,
+            "partner_name": brand,
+          }));
+          if (disposed ||
+              request != _partnerMarkupRequest ||
+              AuthService.currentUser?.id != userId) {
+            return;
+          }
+        }
+      }
+
+      _backendPartnerMarkup = data["partner"] as Map<String, dynamic>?;
+      final isProvider = isBool(AuthService.currentUser?.isProvider);
+      if (wasProvider != isProvider) {
+        showAnalytics = false;
+        if (isProvider) {
+          appliedCoupon = null;
+          promoCodeTEC.clear();
+        }
+      }
+      syncProviderPaymentMode();
+      if (paymentId == previousPaymentId &&
+          selectedVehicle != null &&
+          (wasProvider != isProvider ||
+              (previousMarkup - providerMarkupAmount).abs() > 0.0001)) {
+        calculateTotalAmount(notify: false);
+      } else {
+        _syncDriverDistantFareNotifier();
+      }
+      notifyListeners();
+    } catch (_) {
+      // Keep the last balance while the backend is unavailable.
     }
-    return double.tryParse("$value") ?? 0;
   }
 
-  double get providerMonthAmount {
-    final value = user?["month_amount"] ?? partner?["month_amount"] ?? 0;
-    if (value is num) {
-      return value.toDouble();
-    }
-    return double.tryParse("$value") ?? 0;
-  }
+  double get providerTodayAmount => _providerEarnings("today_amount");
 
-  double get providerTotalAmount {
-    final value = user?["total_amount"] ?? partner?["total_amount"] ?? 0;
-    if (value is num) {
-      return value.toDouble();
-    }
-    return double.tryParse("$value") ?? 0;
-  }
+  double get providerMonthAmount => _providerEarnings("month_amount");
+
+  double get providerTotalAmount => _providerEarnings("total_amount");
+
+  double _providerEarnings(String field) =>
+      (_backendPartnerMarkup?[field] as num?)?.toDouble() ?? 0;
 
   String get providerPaymentMode {
-    final paymentMode =
-        "${partner?["payment_mode"] ?? user?["payment_mode"] ?? ""}"
-            .toLowerCase();
-    return paymentMode == "cash" ? "cash" : "load";
+    final paymentMode = _backendPartnerMarkup?["payment_mode"];
+    final normalizedMode = paymentMode?.toString().toLowerCase();
+    return switch (normalizedMode) {
+      "cash" => "cash",
+      "wallet" || "load" => "load",
+      _ => "",
+    };
   }
 
-  int get providerPaymentId => providerPaymentMode == "cash" ? 1 : 8;
+  int? get providerPaymentId =>
+      (_backendPartnerMarkup?["payment_method_id"] as num?)?.toInt();
 
   void syncProviderPaymentMode() {
     if (!isBool(AuthService.currentUser?.isProvider)) {
@@ -1770,7 +1802,7 @@ class HomeViewModel extends GMapViewModel {
       return;
     }
     final nextPaymentId = providerPaymentId;
-    if (paymentId == nextPaymentId) {
+    if (nextPaymentId == null || paymentId == nextPaymentId) {
       return;
     }
     paymentId = nextPaymentId;
@@ -1884,7 +1916,8 @@ class HomeViewModel extends GMapViewModel {
     bool forceStop = false,
     String? signalReason,
   }) async {
-    setBusyForObject(ongoingOrder, true);
+    final previousOrder = ongoingOrder;
+    setBusyForObject(previousOrder, true);
     if (refresh) {
       lastStatus = null;
       notifyListeners();
@@ -1900,6 +1933,18 @@ class HomeViewModel extends GMapViewModel {
     final pendingBookingFareOverride = _pendingBookingFareOverride;
     final hadExistingOngoingOrder = ongoingOrder != null;
     try {
+      if (signalReason == "completed_status_detected" ||
+          signalReason == "completed_status_detected_delayed") {
+        if (await _restoreCompletedReceiptOrderForCurrentBooking(
+          requireFresh: true,
+        )) {
+          cHeaders = null;
+          stopAllListeners();
+          unawaited(_refreshBackendPartnerMarkup());
+          notifyListeners();
+        }
+        return;
+      }
       final fetchedOngoingOrder = await taxiRequest.ongoingOrderRequest();
       if (fetchedOngoingOrder == null) {
         if (hadExistingOngoingOrder &&
@@ -1927,12 +1972,24 @@ class HomeViewModel extends GMapViewModel {
       }
       final fetchedBackendStatus =
           _normalizeOrderStatus(fetchedOngoingOrder.status);
+      final isSubmittedBooking =
+          _submittedBookingFare?.orderId == fetchedOngoingOrder.id;
+      final hasConfirmedSubmittedFare = isSubmittedBooking &&
+          (fetchedOngoingOrder.driverId != null ||
+              fetchedOngoingOrder.driver != null ||
+              !_isPendingWithoutDriverFareOverrideStatus(fetchedBackendStatus));
+      if (hasConfirmedSubmittedFare ||
+          (_submittedBookingFare != null && !isSubmittedBooking)) {
+        _submittedBookingFare = null;
+      }
       ongoingOrder = fetchedOngoingOrder;
       _pendingBookingFareOverride = null;
       _applyPendingDriverDistantFareToOngoingOrder();
       _reconcilePendingOngoingOrderFareOverride();
       ongoingOrder?.status = _normalizeOrderStatus(ongoingOrder?.status);
-      if (_isPendingWithoutDriverFareOverrideStatus(ongoingOrder?.status) &&
+      if (hasConfirmedSubmittedFare) {
+        _pendingStatusFareVisualOverride = null;
+      } else if (_isPendingWithoutDriverFareOverrideStatus(ongoingOrder?.status) &&
           ((pendingStatusFareVisualOverride != null &&
                   pendingStatusFareVisualOverride > 0) ||
               (pendingBookingFareOverride != null &&
@@ -2020,13 +2077,14 @@ class HomeViewModel extends GMapViewModel {
         bookingId = ongoingOrder?.id ?? 0;
         notifyListeners();
       }
-    } catch (e) {
-      if (hadExistingOngoingOrder && previousOrderCode.isNotEmpty) {
-        notifyListeners();
-        return;
+    } catch (_) {
+      if (!hadExistingOngoingOrder) {
+        ongoingOrder = null;
+        await loadUIByOngoingOrderStatus();
       }
-      ongoingOrder = null;
-      await loadUIByOngoingOrderStatus();
+      return;
+    } finally {
+      setBusyForObject(previousOrder, false);
     }
     notifyListeners();
     if (ongoingOrder == null) {
@@ -2051,7 +2109,6 @@ class HomeViewModel extends GMapViewModel {
       }
     }
     notifyListeners();
-    setBusyForObject(ongoingOrder, false);
   }
 
   processNewOrder() async {
@@ -2251,10 +2308,25 @@ class HomeViewModel extends GMapViewModel {
   placeNewOrder({
     bool manageLoading = true,
   }) async {
-    _shouldSuppressAutomaticPartnerDisplays = true;
-    notifyListeners();
+    if (_submittingBookingFare != null) return;
+    final isPartnerBooking = isBool(AuthService.currentUser?.isProvider);
+    final quotedPartnerFee = selectedVehicle?.partnerFee;
+    final partnerPaymentId = providerPaymentId;
+    if (isPartnerBooking && partnerPaymentId == null) {
+      unawaited(_refreshBackendPartnerMarkup());
+      showError("Could not load your partner payment method. Refresh and try again.");
+      return;
+    }
+    if (isPartnerBooking && quotedPartnerFee == null) {
+      showError("Refresh the fare to load your partner fee before booking.");
+      return;
+    }
+
     final resolvedBookingPayableFare = _resolvedBookingPayableFare;
-    dynamic params = isBool(AuthService.currentUser?.isProvider)
+    _shouldSuppressAutomaticPartnerDisplays = true;
+    _submittingBookingFare = resolvedBookingPayableFare;
+    notifyListeners();
+    final params = isPartnerBooking
         ? {
             "tip": 0.0,
             "total": resolvedBookingPayableFare,
@@ -2264,10 +2336,13 @@ class HomeViewModel extends GMapViewModel {
             "discount": discount,
             "sub_total": subTotal,
             "payment_method": null,
-            "payment_method_id": providerPaymentId,
+            "payment_method_id": partnerPaymentId,
             "is_mov_reached": false,
-            "includes_ride_cover": true,
-            "includes_shower_cap": true,
+            "quoted_partner_fee": quotedPartnerFee,
+            "partner_booking_type": providerRiderTypeId == 8 ? "staff" : "guest",
+            if (selectedVehicle?.partnerMarkupAmount != null)
+              "quoted_partner_markup_amount":
+                  providerRiderTypeId == 8 ? 0.0 : providerMarkupAmount,
             "markup_amount":
                 providerRiderTypeId == 8 ? 0.0 : providerMarkupAmount,
             "vehicle_type_id": selectedVehicle?.id,
@@ -2321,6 +2396,20 @@ class HomeViewModel extends GMapViewModel {
               "address": dropoffAddress?.addressLine,
             },
           };
+    final submittedUserId = AuthService.currentUser?.id;
+    final previousBookingId = ongoingOrder?.id;
+
+    Future<bool> recoverPartnerBooking() async {
+      if (!isPartnerBooking || disposed || submittedUserId == null ||
+          AuthService.currentUser?.id != submittedUserId) {
+        return false;
+      }
+      cHeaders = null;
+      await getOngoingOrder(forceStop: true);
+      return !disposed && AuthService.currentUser?.id == submittedUserId &&
+          ongoingOrder?.id != null && ongoingOrder?.id != previousBookingId;
+    }
+
     if (manageLoading) {
       AlertService().showLoading();
     }
@@ -2332,10 +2421,23 @@ class HomeViewModel extends GMapViewModel {
         AlertService().stopLoading(forceStop: true);
       }
       if (apiResponse.allGood) {
+        final body = apiResponse.body;
+        final orderData = body is Map ? body["order"] : null;
+        final orderId = orderData is Map ? parseInt(orderData["id"], "id") : null;
+        if (orderId != null && resolvedBookingPayableFare > 0) {
+          _submittedBookingFare = (
+            orderId: orderId,
+            amount: resolvedBookingPayableFare,
+          );
+        }
         cHeaders = null;
         notifyListeners();
         await getOngoingOrder(forceStop: true);
       } else {
+        final message = apiResponse.message.toLowerCase();
+        if (message.contains("ongoing booking") && await recoverPartnerBooking()) {
+          return;
+        }
         _shouldSuppressAutomaticPartnerDisplays = false;
         notifyListeners();
         showError(apiResponse.message);
@@ -2344,9 +2446,13 @@ class HomeViewModel extends GMapViewModel {
       if (manageLoading) {
         AlertService().stopLoading(forceStop: true);
       }
+      if (await recoverPartnerBooking()) return;
       _shouldSuppressAutomaticPartnerDisplays = false;
       notifyListeners();
       showError(e);
+    } finally {
+      _submittingBookingFare = null;
+      if (!disposed) notifyListeners();
     }
   }
 
@@ -2826,7 +2932,6 @@ class HomeViewModel extends GMapViewModel {
   stopAllListeners() {
     _cancelDelayedSignalRefreshTimer();
     orderUpdateStream?.cancel();
-    partnerUpdateStream?.cancel();
     globalTimer?.cancel();
     globalTimer = null;
     _isRefreshingOngoingOrderFromSignal = false;
@@ -2841,6 +2946,7 @@ class HomeViewModel extends GMapViewModel {
     _latestFirestoreCancelRequestStatus = null;
     _latestFirestoreUserSeen = null;
     _latestFirestoreDriverMessage = null;
+    _driverMessageRevision = null;
     _latchedUnreadHomePreviewKey = null;
     _acknowledgedHomePreviewKey = null;
     _lastDriverSyncOrderRefreshAt = null;
@@ -2848,6 +2954,7 @@ class HomeViewModel extends GMapViewModel {
     _pendingStatusFareVisualOverride = null;
     _pendingBookingFareOverride = null;
     _pendingOngoingOrderFareOverride = null;
+    _submittedBookingFare = null;
     _driverLocationSyncOrderCode = null;
     _isSyncingDriverLocation = false;
     _latestSyncedDriverLatLng = null;
@@ -2919,6 +3026,7 @@ class HomeViewModel extends GMapViewModel {
             "${event.data()?["driver_id"] ?? ""}",
             "${event.data()?["userSeen"] ?? ""}",
             "${event.data()?["driverMessage"] ?? ""}",
+            "${event.data()?["driverMessageRevision"] ?? ""}",
             "${event.data()?["cancel_request_status"] ?? ""}",
             "${event.data()?["markup_amount"] ?? ""}",
             "${event.data()?["includes_ride_cover"] ?? ""}",
@@ -2928,21 +3036,6 @@ class HomeViewModel extends GMapViewModel {
             return;
           }
           _lastProcessedOrderSnapshotKey = snapshotKey;
-          final shouldWriteProviderGuestMarkup =
-              _shouldWriteProviderGuestMarkupToFirestore();
-          final existingFirestoreMarkupAmount = event.data()?["markup_amount"];
-          if (event.exists &&
-              shouldWriteProviderGuestMarkup &&
-              existingFirestoreMarkupAmount == null) {
-            unawaited(
-              event.reference.set(
-                {
-                  "markup_amount": providerMarkupAmount,
-                },
-                SetOptions(merge: true),
-              ).catchError((_) {}),
-            );
-          }
           try {
             final previousUserSeen = userSeen;
             final previousDriverMessage = dvrMessage;
@@ -2993,6 +3086,7 @@ class HomeViewModel extends GMapViewModel {
             var nextUserSeenValue = shouldForceUnreadForIncomingCancelResolution
                 ? false
                 : rawNextUserSeenValue;
+            _driverMessageRevision = snapshotData?["driverMessageRevision"];
             final nextHomePreviewKey = _homePreviewKey(
               nextDriverMessageValue,
             );
@@ -3043,10 +3137,16 @@ class HomeViewModel extends GMapViewModel {
                 previousCancelRequestStatus != cancelRequestStatus) {
               notifyListeners();
             }
-            if (ongoingOrder != null) {
-              ongoingOrder?.markupAmount = nextMarkupAmount;
-              ongoingOrder?.includesRideCover = nextIncludesRideCover;
-              ongoingOrder?.includesShowerCap = nextIncludesShowerCap;
+            final currentOrder = ongoingOrder;
+            if (currentOrder != null && !currentOrder.usesBackendPartnerFare) {
+              if (currentOrder.taxiOrder?.hasLegacyPartnerBookingSnapshot != true) {
+                if (nextIncludesRideCover) currentOrder.includesRideCover = true;
+                if (nextIncludesShowerCap) currentOrder.includesShowerCap = true;
+              }
+              if (currentOrder.needsLegacyFareMetadata &&
+                  (nextMarkupAmount ?? 0) > 0) {
+                currentOrder.markupAmount = nextMarkupAmount;
+              }
             }
             if (hasMeaningfulNextStatus && !shouldIgnoreStatusRegression) {
               _latestFirestoreStatus = nextStatus;
@@ -3104,6 +3204,19 @@ class HomeViewModel extends GMapViewModel {
                 "${event.data()?["syncedAt"]}",
               );
               await _handleCancelledOrderState(ongoingOrder);
+              return;
+            }
+            if (hasMeaningfulNextStatus &&
+                !shouldIgnoreStatusRegression &&
+                isCompletedReceiptStatus(nextStatus)) {
+              _scheduleDelayedSignalRefresh(
+                reason: "completed_status_detected",
+                forceStop: forceStop,
+              );
+              await _refreshOngoingOrderFromSignal(
+                reason: "completed_status_detected",
+                forceStop: forceStop,
+              );
               return;
             }
             final hasStatusChange = hasMeaningfulNextStatus &&
@@ -3191,19 +3304,6 @@ class HomeViewModel extends GMapViewModel {
                 forceStop: forceStop,
               );
               return;
-            } else {
-              if (isCompletedReceiptStatus(nextStatus)) {
-                await _refreshOngoingOrderFromSignal(
-                  reason: "completed_status_detected",
-                  forceStop: forceStop,
-                );
-                return;
-              }
-            }
-            if ("cancelled" == nextStatus ||
-                isCompletedReceiptStatus(nextStatus)) {
-              ongoingOrder?.status = nextStatus;
-              notifyListeners();
             }
             _reconcilePendingOngoingOrderFareOverride();
             final previousHydratedOrderMeta = hasHydratedOngoingOrderMeta;
@@ -3398,21 +3498,16 @@ class HomeViewModel extends GMapViewModel {
             notifyListeners();
             if (lastStatus != ongoingOrder?.status) {
               _cacheDeliveredReceiptOrderIfValid(ongoingOrder);
-              try {
-                final lastOrder = await taxiRequest.lastOrderRequest();
-                if (_isValidCompletedReceiptOrder(lastOrder)) {
-                  ongoingOrder = lastOrder;
-                  deliveredReceiptOrder = lastOrder;
-                } else if (_isValidCompletedReceiptOrder(
-                    deliveredReceiptOrder)) {
-                  ongoingOrder = deliveredReceiptOrder;
-                }
-              } catch (_) {
-                if (_isValidCompletedReceiptOrder(deliveredReceiptOrder)) {
-                  ongoingOrder = deliveredReceiptOrder;
-                }
+              final orderId = ongoingOrder?.id;
+              if (orderId == null) return;
+              final receipt = await _fetchCompletedReceipt(orderId);
+              if (ongoingOrder?.id != orderId) return;
+              if (receipt != null) {
+                ongoingOrder = receipt;
+                deliveredReceiptOrder = receipt;
               }
               lastStatus = ongoingOrder?.status;
+              unawaited(_refreshBackendPartnerMarkup());
               notifyListeners();
               stopAllListeners();
             }
@@ -3679,59 +3774,32 @@ class HomeViewModel extends GMapViewModel {
   }
 
   void startListeningToUser() async {
-    if (userUpdateStream != null && !userUpdateStream!.isPaused) {
+    final userId = AuthService.currentUser?.id;
+    if (userId == null ||
+        (userUpdateStream != null && !userUpdateStream!.isPaused)) {
       return;
     }
     userUpdateStream = fbStore
         .collection("users")
-        .doc("${AuthService.currentUser?.id}")
+        .doc("$userId")
         .snapshots()
         .listen(
       (event) async {
-        final previousMarkupAmount = providerMarkupAmount;
-        user = event.data();
-        syncProviderPaymentMode();
-        final markupChanged =
-            (previousMarkupAmount - providerMarkupAmount).abs() > 0.0001;
-        if (markupChanged && selectedVehicle != null) {
-          calculateTotalAmount(
-            notify: false,
-          );
-        } else {
-          _syncDriverDistantFareNotifier();
-        }
-        if (isBool(AuthService.currentUser?.isProvider) &&
-            user?["today"] !=
-                DateFormat("MMMM d, yyyy").format(DateTime.now())) {
-          fbStore
-              .collection("users")
-              .doc("${AuthService.currentUser?.id}")
-              .update(
-            {
-              "today": DateFormat("MMMM d, yyyy").format(DateTime.now()),
-            },
-          );
-        }
-        if (isBool(AuthService.currentUser?.isProvider) &&
-            user?["month"] != DateFormat("MMMM").format(DateTime.now())) {
-          fbStore
-              .collection("users")
-              .doc("${AuthService.currentUser?.id}")
-              .update(
-            {
-              "month": DateFormat("MMMM").format(DateTime.now()),
-            },
-          );
-        }
-        notifyListeners();
+        if (disposed || AuthService.currentUser?.id != userId) return;
+        final syncMarker = event.data()?["syncedAt"];
+        final syncedAt = "$syncMarker";
         String userSyncedAt = StorageService.prefs?.getString(
               "userSyncedAt",
             ) ??
             "Not Yet Synced";
         try {
-          if (userSyncedAt != "${event.data()?["syncedAt"]}") {
+          if (userSyncedAt != syncedAt) {
+            if (syncMarker != null) {
+              unawaited(LoadViewModel().getLoadBalance());
+            }
             final wasProvider = isBool(AuthService.currentUser?.isProvider);
             final fetchedUser = await authRequest.getUser();
+            if (disposed || AuthService.currentUser?.id != userId) return;
             await AuthService().saveUserToStorage(
               jsonEncode(
                 fetchedUser,
@@ -3756,7 +3824,11 @@ class HomeViewModel extends GMapViewModel {
             } catch (_) {}
             final isProvider = isBool(AuthService.currentUser?.isProvider);
             syncProviderPaymentMode();
+            if (wasProvider || isProvider) {
+              unawaited(_refreshBackendPartnerMarkup());
+            }
             if (wasProvider != isProvider) {
+              showAnalytics = false;
               if (isProvider) {
                 appliedCoupon = null;
                 promoCodeTEC.clear();
@@ -3765,10 +3837,7 @@ class HomeViewModel extends GMapViewModel {
             }
             _syncDriverDistantFareNotifier();
             notifyListeners();
-            StorageService.prefs?.setString(
-              "userSyncedAt",
-              "${event.data()?["syncedAt"]}",
-            );
+            StorageService.prefs?.setString("userSyncedAt", syncedAt);
             Get.forceAppUpdate();
           }
         } catch (e) {
@@ -3780,159 +3849,10 @@ class HomeViewModel extends GMapViewModel {
       },
     );
     try {
-      final userDoc = await fbStore
-          .collection(
-            "users",
-          )
-          .doc(AuthService.currentUser?.id.toString())
-          .get();
-      final docRef = userDoc.reference;
-      if (userDoc.data() == null) {
-        docRef.set(
-          {
-            "id": AuthService.currentUser?.id,
-          },
-        );
+      if (!disposed && AuthService.currentUser?.id == userId) {
+        await AuthService.ensureUserNameInFirestore();
       }
     } catch (_) {}
-  }
-
-  void startListeningToPartner() {
-    if (partnerUpdateStream != null && !partnerUpdateStream!.isPaused) {
-      return;
-    }
-    partnerUpdateStream = fbStore
-        .collection("partners")
-        .doc("${AuthService.currentUser?.id}")
-        .snapshots()
-        .listen(
-      (event) async {
-        final previousPaymentMode = providerDisplayPaymentMode;
-        final previousMarkupAmount = providerMarkupAmount;
-        partner = event.data();
-        await _refreshPartnerTodayAmountIfNeeded(partner);
-        syncProviderPaymentMode();
-        final markupChanged =
-            (previousMarkupAmount - providerMarkupAmount).abs() > 0.0001;
-        if ((previousPaymentMode != providerDisplayPaymentMode ||
-                markupChanged) &&
-            selectedVehicle != null) {
-          calculateTotalAmount();
-        } else {
-          _syncDriverDistantFareNotifier();
-        }
-        notifyListeners();
-      },
-    );
-  }
-
-  Future<void> _refreshPartnerTodayAmountIfNeeded(
-    Map<String, dynamic>? partnerData,
-  ) async {
-    if (!isBool(AuthService.currentUser?.isProvider) ||
-        partnerData == null ||
-        _isRefreshingPartnerTodayAmount) {
-      return;
-    }
-
-    final todayLabel = DateFormat("MMMM d, yyyy").format(DateTime.now());
-    final monthLabel = DateFormat("MMMM").format(DateTime.now());
-    final needsTodayRefresh = "${partnerData["today"] ?? ""}" != todayLabel;
-    final needsMonthRefresh = "${partnerData["month"] ?? ""}" != monthLabel;
-    if (!needsTodayRefresh && !needsMonthRefresh) {
-      return;
-    }
-
-    _isRefreshingPartnerTodayAmount = true;
-    try {
-      final partnerId = "${AuthService.currentUser?.id ?? ""}";
-      if (partnerId.isEmpty) {
-        return;
-      }
-
-      final transactionsSnapshot = await fbStore
-          .collection("partners")
-          .doc(partnerId)
-          .collection("transactions_v2")
-          .get();
-
-      final now = DateTime.now();
-      var todayTotal = 0.0;
-      var monthTotal = 0.0;
-      var totalAmount = 0.0;
-      final currentMonthKey = DateFormat("yyyy-MM").format(now);
-      for (final doc in transactionsSnapshot.docs) {
-        final data = doc.data();
-        final amount = (data["amount"] as num?)?.toDouble() ?? 0;
-        if (amount <= 0 || data["is_credit"] != true) {
-          continue;
-        }
-        totalAmount += amount;
-        final createdAt = _dateTimeFromPartnerTransactionValue(
-          data["created_at"],
-        );
-        if (createdAt == null) {
-          continue;
-        }
-        if (DateFormat("yyyy-MM").format(createdAt) == currentMonthKey) {
-          monthTotal += amount;
-        }
-        if (createdAt.year == now.year &&
-            createdAt.month == now.month &&
-            createdAt.day == now.day) {
-          todayTotal += amount;
-        }
-      }
-
-      final updatedAt = Timestamp.now();
-      final batch = fbStore.batch();
-      batch.set(
-        fbStore.collection("partners").doc(partnerId),
-        {
-          "today": todayLabel,
-          "month": monthLabel,
-          "today_amount": todayTotal,
-          "month_amount": monthTotal,
-          "total_amount": totalAmount,
-          "updated_at": updatedAt,
-        },
-        SetOptions(merge: true),
-      );
-      batch.set(
-        fbStore.collection("users").doc(partnerId),
-        {
-          "today_amount": todayTotal,
-          "month_amount": monthTotal,
-          "total_amount": totalAmount,
-          "updated_at": updatedAt,
-          if (partnerData.containsKey("markup_amount"))
-            "markup_amount": partnerData["markup_amount"],
-          if (partnerData.containsKey("payment_mode"))
-            "payment_mode": partnerData["payment_mode"],
-          if ("${partnerData["partner_name"] ?? ""}".trim().isNotEmpty)
-            "partner_name": partnerData["partner_name"],
-          if ("${partnerData["partner_name"] ?? ""}".trim().isNotEmpty)
-            "name": partnerData["partner_name"],
-        },
-        SetOptions(merge: true),
-      );
-      await batch.commit();
-    } finally {
-      _isRefreshingPartnerTodayAmount = false;
-    }
-  }
-
-  DateTime? _dateTimeFromPartnerTransactionValue(dynamic value) {
-    if (value is Timestamp) {
-      return value.toDate();
-    }
-    if (value is DateTime) {
-      return value;
-    }
-    if (value is String && value.trim().isNotEmpty) {
-      return DateTime.tryParse(value);
-    }
-    return null;
   }
 
   @override
@@ -3942,7 +3862,6 @@ class HomeViewModel extends GMapViewModel {
     globalTimer = null;
     dbTimer?.cancel();
     orderUpdateStream?.cancel();
-    partnerUpdateStream?.cancel();
     userUpdateStream?.cancel();
     _driverLocationSyncOrderCode = null;
     _isSyncingDriverLocation = false;
@@ -3952,12 +3871,7 @@ class HomeViewModel extends GMapViewModel {
     super.dispose();
   }
 
-  String get providerDisplayPaymentMode {
-    final paymentMode =
-        "${partner?["payment_mode"] ?? user?["payment_mode"] ?? ""}"
-            .toLowerCase();
-    return paymentMode == "cash" ? "cash" : "load";
-  }
+  String get providerDisplayPaymentMode => providerPaymentMode;
 
   ChatEntity? _buildUserChatEntity() {
     if (ongoingOrder == null) {

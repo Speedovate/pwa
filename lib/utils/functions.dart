@@ -525,6 +525,10 @@ String formatEtaText(String input) {
   return formatted;
 }
 
+String formatBookingFare(num amount) {
+  return amount.toStringAsFixed(amount == amount.roundToDouble() ? 0 : 2);
+}
+
 parseDouble(dynamic value, String fieldName) {
   try {
     if (value == null) {

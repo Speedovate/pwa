@@ -75,27 +75,33 @@ class TaxiRequest extends HttpService {
   }
 
   Future<Order?> ongoingOrderRequest() async {
-    try {
-      final apiResult = await get(
-        Api.bookingCurrent,
-        includeHeaders: true,
-      );
-      final apiResponse = ApiResponse.fromResponse(apiResult);
-      final orderData = apiResponse.body["order"];
-      final parsedOrder = orderData == null ? null : Order.fromJson(orderData);
+    final apiResult = await get(
+      Api.bookingCurrent,
+      includeHeaders: true,
+    );
+    final apiResponse = ApiResponse.fromResponse(apiResult);
+    final body = apiResponse.body;
+    if (body is Map<String, dynamic> && body.containsKey("order")) {
+      final orderData = body["order"];
       if (apiResponse.allGood) {
         if (orderData == null) {
           return null;
         }
-        return parsedOrder;
+        if (orderData is Map<String, dynamic>) {
+          final order = Order.fromJson(orderData);
+          if (order.id != null && (order.code?.trim().isNotEmpty ?? false)) {
+            return order;
+          }
+        }
       }
-      if (apiResponse.code == 500) {
+      // The legacy endpoint uses this exact HTTP 500 response for no booking.
+      if (apiResponse.code == 500 && body.length == 1 && orderData == null) {
         return null;
       }
-      throw apiResponse.message;
-    } catch (e) {
-      throw e.toString();
     }
+    throw apiResponse.allGood
+        ? "Invalid ongoing booking response."
+        : apiResponse.message;
   }
 
   Future<Order?> lastOrderRequest() async {

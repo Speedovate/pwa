@@ -15,6 +15,12 @@ class TaxiOrder {
   int? vehicleTypeId;
   double? pickupKm;
   double? pickupFee;
+  String? partnerBookingType;
+  String? legacyPartnerBookingType;
+  bool hasLegacyPartnerBookingSnapshot;
+  double? partnerMarkupAmount;
+  bool? partnerMarkupInTotal;
+  double? partnerFee;
   double? pickupExceedKm;
   double? pickupPerExceedKm;
   bool? isWalkIn;
@@ -38,6 +44,12 @@ class TaxiOrder {
     this.vehicleTypeId,
     this.pickupKm,
     this.pickupFee,
+    this.partnerBookingType,
+    this.legacyPartnerBookingType,
+    this.hasLegacyPartnerBookingSnapshot = false,
+    this.partnerMarkupAmount,
+    this.partnerMarkupInTotal,
+    this.partnerFee,
     this.pickupExceedKm,
     this.pickupPerExceedKm,
     this.isWalkIn,
@@ -66,6 +78,16 @@ class TaxiOrder {
         vehicleTypeId: parseInt(json?["vehicle_type_id"], "vehicle_type_id"),
         pickupKm: parseDouble(json?["pickup_km"], "pickup_km"),
         pickupFee: parseDouble(json?["pickup_fee"], "pickup_fee"),
+        legacyPartnerBookingType: json?["legacy_partner_booking_type"] as String?,
+        hasLegacyPartnerBookingSnapshot:
+            json?.containsKey("legacy_partner_booking_type") == true,
+        partnerBookingType:
+            parseString(json?["partner_booking_type"], "partner_booking_type"),
+        partnerMarkupAmount:
+            parseDouble(json?["partner_markup_amount"], "partner_markup_amount"),
+        partnerMarkupInTotal:
+            parseBool(json?["partner_markup_in_total"], "partner_markup_in_total"),
+        partnerFee: double.tryParse(json?["partner_fee"]?.toString() ?? ""),
         pickupExceedKm:
             parseDouble(json?["pickup_exceed_km"], "pickup_exceed_km"),
         pickupPerExceedKm:
@@ -109,6 +131,12 @@ class TaxiOrder {
         "vehicle_type_id": vehicleTypeId,
         "pickup_km": pickupKm,
         "pickup_fee": pickupFee,
+        "partner_booking_type": partnerBookingType,
+        if (hasLegacyPartnerBookingSnapshot || legacyPartnerBookingType != null)
+          "legacy_partner_booking_type": legacyPartnerBookingType,
+        "partner_markup_amount": partnerMarkupAmount,
+        "partner_markup_in_total": partnerMarkupInTotal,
+        "partner_fee": partnerFee,
         "pickup_exceed_km": pickupExceedKm,
         "pickup_per_exceed_km": pickupPerExceedKm,
         "is_walk_in": isWalkIn,

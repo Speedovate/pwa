@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:pwa/constants/lotties.dart';
 import 'package:pwa/models/available_driver.model.dart';
 import 'package:pwa/utils/data.dart';
+import 'package:pwa/utils/functions.dart' show formatBookingFare;
 import 'package:pwa/widgets/button.widget.dart';
 import 'package:pwa/widgets/branded_circular_loader.widget.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -598,7 +599,7 @@ class _DriverDistantDialogState extends State<_DriverDistantDialog> {
       builder: (context, totalAmount, _) {
         final originalFare = widget.originalFare ?? totalAmount ?? 0;
         final newBaseFare = widget.newBaseFare ?? totalAmount ?? 0;
-        final updatedFare = (pickupFeeValue + newBaseFare).toStringAsFixed(0);
+        final updatedFare = formatBookingFare(pickupFeeValue + newBaseFare);
 
         return Scaffold(
           backgroundColor: Colors.black.withValues(alpha: 0.8),
@@ -678,7 +679,7 @@ class _DriverDistantDialogState extends State<_DriverDistantDialog> {
                                       icon: Icons.description,
                                       label: "Initial Fare",
                                       value:
-                                          "${originalFare.toStringAsFixed(0)} pesos",
+                                          "${formatBookingFare(originalFare)} pesos",
                                     ),
                                     SizedBox(height: tileSpacing),
                                     _DriverDistantMetricTile(

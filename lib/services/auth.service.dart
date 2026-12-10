@@ -240,29 +240,11 @@ class AuthService {
   }
 
   static ({int version, bool force}) _effectiveUpgradeRule() {
-    final customerConfig = _upgradeConfigFor("customer");
-    final vendorConfig = _upgradeConfigFor("vendor");
-    final customerVersion = _upgradeVersionForDeviceFrom(customerConfig);
-    final vendorVersion = _upgradeVersionForDeviceFrom(vendorConfig);
-
-    if (vendorVersion > customerVersion) {
-      final vendorForce = "${vendorConfig?["force"] ?? "0"}".toLowerCase();
-      return (
-        version: vendorVersion,
-        force: vendorForce == "1" || vendorForce == "true",
-      );
-    }
-
-    final customerForce = "${customerConfig?["force"] ?? "0"}".toLowerCase();
-    final vendorForce = "${vendorConfig?["force"] ?? "0"}".toLowerCase();
+    final config = _upgradeConfigFor("customer");
+    final force = "${config?["force"] ?? "0"}".toLowerCase();
     return (
-      version: customerVersion,
-      force: customerVersion == vendorVersion
-          ? (customerForce == "1" ||
-              customerForce == "true" ||
-              vendorForce == "1" ||
-              vendorForce == "true")
-          : (customerForce == "1" || customerForce == "true"),
+      version: _upgradeVersionForDeviceFrom(config),
+      force: force == "1" || force == "true",
     );
   }
 

@@ -1,7 +1,5 @@
 class Api {
-  static String get baseUrl {
-    return "https://ppctoda.com/api";
-  }
+  static const String baseUrl = 'https://ppctoda.com/api';
 
   static const fcm = "/fcm";
 
@@ -18,6 +16,7 @@ class Api {
 
   /// Load
   static const loadBuy = "/load/buy";
+  static const partnerBookingMarkup = "/partner/booking-markup";
   static const loadBalance = "/load/balance";
   static const loadTransfer = "/load/transfer";
   static const loadTransactions = "/wallet/transactions";

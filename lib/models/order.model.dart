@@ -15,6 +15,7 @@ class Order {
   int? userId;
   int? driverId;
   int? paymentMethodId;
+  String? paymentMethodSlug;
   double? tip;
   double? total;
   double? discount;
@@ -46,6 +47,7 @@ class Order {
     this.userId,
     this.driverId,
     this.paymentMethodId,
+    this.paymentMethodSlug,
     this.tip,
     this.total,
     this.discount,
@@ -76,23 +78,27 @@ class Order {
   factory Order.fromJson(Map<String, dynamic>? json) {
     try {
       if (showParseText) {}
+      final paymentMethod = json?["payment_method"];
       return Order(
         id: parseInt(json?["id"], "id"),
         userId: parseInt(json?["user_id"], "user_id"),
         driverId: parseInt(json?["driver_id"], "driver_id"),
         paymentMethodId:
             parseInt(json?["payment_method_id"], "payment_method_id"),
+        paymentMethodSlug: parseString(
+          paymentMethod is Map ? paymentMethod["slug"] : null, "payment_method.slug",
+        ),
         tip: parseDouble(json?["tip"], "tip"),
         total: parseDouble(json?["total"], "total"),
         discount: parseDouble(json?["discount"], "discount"),
         subTotal: parseDouble(json?["sub_total"], "sub_total"),
         markupAmount: parseDouble(json?["markup_amount"], "markup_amount"),
         includesRideCover: parseBool(
-          json?["includes_ride_cover"],
+          json?["includes_ride_cover"] ?? json?["taxi_order"]?["includes_ride_cover"],
           "includes_ride_cover",
         ),
         includesShowerCap: parseBool(
-          json?["includes_shower_cap"],
+          json?["includes_shower_cap"] ?? json?["taxi_order"]?["includes_shower_cap"],
           "includes_shower_cap",
         ),
         canRate: parseBool(json?["can_rate"], "can_rate"),
@@ -134,6 +140,8 @@ class Order {
         "user_id": userId,
         "driver_id": driverId,
         "payment_method_id": paymentMethodId,
+        "payment_method":
+            paymentMethodSlug == null ? null : {"slug": paymentMethodSlug},
         "tip": tip,
         "total": total,
         "discount": discount,
@@ -178,17 +186,27 @@ class Order {
     return normalizedDriverId.isNotEmpty && normalizedDriverId != "null";
   }
 
+  double? get partnerFee => taxiOrder?.partnerFee;
+
+  bool get usesBackendPartnerFare {
+    final bookingType = taxiOrder?.partnerBookingType;
+    return bookingType == "guest" || bookingType == "staff" || partnerFee != null;
+  }
+
   double get resolvedMarkupAmount {
-    return markupAmount ?? 0;
+    if (usesBackendPartnerFare) return taxiOrder?.partnerMarkupAmount ?? 0;
+    return taxiOrder?.partnerMarkupAmount ?? markupAmount ?? 0;
   }
 
   double visibleProviderGuestMarkupAmount({
     double fallbackMarkupAmount = 0,
   }) {
-    if (!appearsToBeProviderGuestFare) {
+    if (!appearsToBeProviderGuestFare &&
+        !(needsLegacyFareMetadata && fallbackMarkupAmount > 0 &&
+            (discount ?? 0) <= 0)) {
       return 0;
     }
-    if (resolvedMarkupAmount > 0) {
+    if (usesBackendPartnerFare || resolvedMarkupAmount > 0) {
       return resolvedMarkupAmount;
     }
     return fallbackMarkupAmount > 0 ? fallbackMarkupAmount : 0;
@@ -197,6 +215,9 @@ class Order {
   double visiblePayableFare({
     double fallbackMarkupAmount = 0,
   }) {
+    if (usesBackendPartnerFare || taxiOrder?.partnerMarkupInTotal == true) {
+      return total ?? 0;
+    }
     return (total ?? 0) +
         visibleProviderGuestMarkupAmount(
           fallbackMarkupAmount: fallbackMarkupAmount,
@@ -218,25 +239,54 @@ class Order {
     return total ?? 0;
   }
 
-  bool get isProviderBooking => user?.isProvider == true;
+  String? get recordedPartnerBookingType {
+    final bookingType =
+        taxiOrder?.partnerBookingType ?? taxiOrder?.legacyPartnerBookingType;
+    if (bookingType == "guest" || bookingType == "staff") return bookingType;
+    return null;
+  }
+
+  bool get hasLegacyPartnerAddOns =>
+      !usesBackendPartnerFare &&
+      taxiOrder?.isWalkIn != true &&
+      includesRideCover == true &&
+      includesShowerCap == true;
+
+  bool get needsLegacyFareMetadata =>
+      !usesBackendPartnerFare &&
+      resolvedMarkupAmount <= 0 &&
+      (recordedPartnerBookingType == "guest" ||
+          (taxiOrder?.hasLegacyPartnerBookingSnapshot != true &&
+              recordedPartnerBookingType == null && hasLegacyPartnerAddOns));
+
+  bool get isProviderBooking =>
+      usesBackendPartnerFare ||
+      recordedPartnerBookingType != null ||
+      (taxiOrder?.isWalkIn != true && resolvedMarkupAmount > 0) ||
+      (taxiOrder?.hasLegacyPartnerBookingSnapshot != true &&
+          hasLegacyPartnerAddOns && couponCode?.toUpperCase() == "STAFF");
+
+  bool get appearsToBeProviderGuestFare =>
+      recordedPartnerBookingType == "guest" ||
+      (recordedPartnerBookingType == null &&
+          isProviderBooking &&
+          (discount ?? 0) <= 0);
+
+  bool get appearsToBeProviderStaffFare =>
+      recordedPartnerBookingType == "staff" ||
+      (recordedPartnerBookingType == null &&
+          isProviderBooking &&
+          (discount ?? 0) > 0);
+
+  String get paymentLabel => switch (paymentMethodSlug?.toLowerCase()) {
+        "cash" => "Cash",
+        "wallet" || "load" => "Load",
+        _ => paymentMethodId == 1 ? "Cash" : "Load",
+      };
 
   bool get isSpotBooking => !isProviderBooking && taxiOrder?.isWalkIn == true;
 
   bool get isNormalBooking => !isProviderBooking && taxiOrder?.isWalkIn != true;
-
-  bool get appearsToBeProviderGuestFare {
-    if (!isProviderBooking) {
-      return false;
-    }
-    return (discount ?? 0) <= 0;
-  }
-
-  bool get appearsToBeProviderStaffFare {
-    if (!isProviderBooking) {
-      return false;
-    }
-    return (discount ?? 0) > 0;
-  }
 
   String get bookingSourceLabel {
     if (isSpotBooking) {

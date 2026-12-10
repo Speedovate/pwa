@@ -90,7 +90,7 @@ class _OrderListItemState extends State<OrderListItem> {
     );
   }
 
-  Future<void> _repeatHistoryRoute() async {
+  Future<void> _rebookHistoryRoute() async {
     if (widget.hvm.ongoingOrder != null) {
       _showOngoingBookingSnackBar();
       return;
@@ -158,12 +158,14 @@ class _OrderListItemState extends State<OrderListItem> {
   @override
   Widget build(BuildContext context) {
     final isReviewMode = AuthService.inReviewMode();
-    final isCurrentUserProvider = isBool(AuthService.currentUser?.isProvider);
     final sourceLabel =
         widget.order.taxiOrder?.isWalkIn == true ? "Via Spot" : "Via App";
-    final paymentMethodLabel =
-        widget.order.paymentMethodId == 1 ? "Cash" : "Load";
-    final trailingLabel = isCurrentUserProvider
+    final paymentMethodLabel = widget.order.paymentLabel;
+    final createdAt = widget.order.createdAt;
+    final createdAtLabel = createdAt == null
+        ? "—"
+        : DateFormat("MMM d, y • h:mm a").format(createdAt);
+    final trailingLabel = widget.order.isProviderBooking
         ? (widget.order.appearsToBeProviderStaffFare ? "Staff" : "Guest")
         : "${widget.order.total?.toStringAsFixed(0)} $paymentMethodLabel";
     return ValueListenableBuilder<bool>(
@@ -339,8 +341,8 @@ class _OrderListItemState extends State<OrderListItem> {
                       child: Row(
                         children: [
                           _buildRouteActionButton(
-                            label: "Repeat",
-                            onTap: _repeatHistoryRoute,
+                            label: "Rebook",
+                            onTap: _rebookHistoryRoute,
                           ),
                           VerticalDivider(
                             width: 1,
@@ -366,75 +368,63 @@ class _OrderListItemState extends State<OrderListItem> {
                   color: const Color(0xFF030744).withValues(alpha: 0.15),
                 ),
                 const SizedBox(height: 12),
-                Row(
-                  children: [
-                    const SizedBox(width: 16),
-                    SizedBox(
-                      width: 80,
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          sourceLabel,
-                          style: TextStyle(
-                            height: 1.05,
-                            color: () {
-                              if (widget.order.driver == null) {
-                                return Colors.red;
-                              } else {
-                                return Colors.green;
-                              }
-                            }(),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: FittedBox(
+                          alignment: Alignment.centerLeft,
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            sourceLabel,
+                            style: TextStyle(
+                              height: 1.05,
+                              color: widget.order.driver == null
+                                  ? Colors.red
+                                  : Colors.green,
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                    Expanded(
-                      child: Center(
-                        child: Text(
-                          "${DateFormat("MMM d, y").format(widget.order.createdAt!)} • ${DateFormat("h:mm a").format(widget.order.createdAt!)}",
-                          style: const TextStyle(
-                            height: 1.05,
-                            fontSize: 12,
-                            color: Color(0xFF030744),
-                          ),
-                        ),
-                      ),
-                    ),
-                    SizedBox(
-                      width: 80,
-                      child: Align(
-                        alignment: Alignment.centerRight,
-                        child: AuthService.inReviewMode()
-                            ? Text(
-                                "${widget.order.taxiOrder?.tripDetails?.kmDistance?.toStringAsFixed(0)} km",
-                                style: TextStyle(
-                                  height: 1.05,
-                                  color: () {
-                                    if (widget.order.driver == null) {
-                                      return Colors.red;
-                                    } else {
-                                      return Colors.green;
-                                    }
-                                  }(),
-                                ),
-                              )
-                            : Text(
-                                trailingLabel,
-                                style: TextStyle(
-                                  height: 1.05,
-                                  color: () {
-                                    if (widget.order.driver == null) {
-                                      return Colors.red;
-                                    } else {
-                                      return Colors.green;
-                                    }
-                                  }(),
-                                ),
+                      Expanded(
+                        flex: 3,
+                        child: Center(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              createdAtLabel,
+                              maxLines: 1,
+                              softWrap: false,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                height: 1.05,
+                                fontSize: 12,
+                                color: Color(0xFF030744),
                               ),
+                            ),
+                          ),
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 16),
-                  ],
+                      Expanded(
+                        child: FittedBox(
+                          alignment: Alignment.centerRight,
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            isReviewMode
+                                ? "${widget.order.taxiOrder?.tripDetails?.kmDistance?.toStringAsFixed(0)} km"
+                                : trailingLabel,
+                            style: TextStyle(
+                              height: 1.05,
+                              color: widget.order.driver == null
+                                  ? Colors.red
+                                  : Colors.green,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 12),
               ],

@@ -5,6 +5,22 @@ import 'package:pwa/models/api_response.model.dart';
 import 'package:pwa/models/load_transaction.model.dart';
 
 class LoadRequest extends HttpService {
+  Future<Map<String, dynamic>> bookingMarkup({int? perPage, int page = 1, String? paymentMode}) async {
+    final response = ApiResponse.fromResponse(
+      await get(
+        Api.partnerBookingMarkup,
+        includeHeaders: true,
+        queryParameters: {
+          "page": page,
+          if (perPage != null) "per_page": perPage,
+          if (paymentMode != null) "payment_mode": paymentMode,
+        },
+      ),
+    );
+    if (!response.allGood) throw response.message;
+    return Map<String, dynamic>.from(response.body);
+  }
+
   Future<Load> loadBalanceRequest() async {
     try {
       final apiResult = await get(

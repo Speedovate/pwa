@@ -14,6 +14,8 @@ class VehicleType {
   double? timeFare;
   double? minFare;
   double? total;
+  double? partnerFee;
+  double? partnerMarkupAmount;
   double? kmDistance;
   bool? isActive;
   bool? isNew;
@@ -42,6 +44,8 @@ class VehicleType {
     this.timeFare,
     this.minFare,
     this.total,
+    this.partnerFee,
+    this.partnerMarkupAmount,
     this.kmDistance,
     this.isActive,
     this.isNew,
@@ -75,6 +79,9 @@ class VehicleType {
         timeFare: parseDouble(json?["time_fare"], "time_fare"),
         minFare: parseDouble(json?["min_fare"], "min_fare"),
         total: parseDouble(json?["total"], "total"),
+        partnerFee: parseDouble(json?["partner_fee"], "partner_fee"),
+        partnerMarkupAmount:
+            parseDouble(json?["partner_markup_amount"], "partner_markup_amount"),
         kmDistance: parseDouble(json?["km_distance"], "km_distance"),
         isActive: parseBool(json?["is_active"], "is_active"),
         isNew: parseBool(json?["is_new"], "is_new"),
@@ -110,6 +117,8 @@ class VehicleType {
         "time_fare": timeFare,
         "min_fare": minFare,
         "total": total,
+        "partner_fee": partnerFee,
+        "partner_markup_amount": partnerMarkupAmount,
         "km_distance": kmDistance,
         "is_active": isActive,
         "is_new": isNew,

@@ -334,7 +334,7 @@ class _DetailsViewState extends State<DetailsView> {
     );
   }
 
-  Future<void> _repeatHistoryRoute() async {
+  Future<void> _rebookHistoryRoute() async {
     if (widget.hvm.ongoingOrder != null) {
       _showOngoingBookingSnackBar();
       return;
@@ -405,8 +405,8 @@ class _DetailsViewState extends State<DetailsView> {
       child: Row(
         children: [
           _buildHistoryRouteButton(
-            label: "Repeat",
-            onPressed: _repeatHistoryRoute,
+            label: "Rebook",
+            onPressed: _rebookHistoryRoute,
           ),
           VerticalDivider(
             width: 1,
@@ -428,32 +428,28 @@ class _DetailsViewState extends State<DetailsView> {
       viewModelBuilder: () => detailsViewModel,
       onViewModelReady: (vm) => vm.initialise(widget.order),
       builder: (context, vm, child) {
-        final isCurrentUserProvider = isBool(AuthService.currentUser?.isProvider);
-        final orderMarkupAmount =
-            (vm.orderData?["markup_amount"] as num?)?.toDouble();
-        if (orderMarkupAmount != null && orderMarkupAmount > 0) {
+        final orderMarkupAmount = double.tryParse(
+          vm.orderData?["markup_amount"]?.toString() ?? "",
+        );
+        if (widget.order.needsLegacyFareMetadata &&
+            orderMarkupAmount != null &&
+            orderMarkupAmount > 0) {
           widget.order.markupAmount = orderMarkupAmount;
         }
         final visibleTotalFare = widget.hvm.resolvedVisibleOrderFareForDisplay(
           widget.order,
         );
         final sourceLabel = widget.order.bookingSourceLabel;
-        final paymentLabel = widget.order.paymentMethodId == 1 ? "Cash" : "Load";
-        final paymentDisplayLabel = isCurrentUserProvider
+        final paymentLabel = widget.order.paymentLabel;
+        final paymentDisplayLabel = widget.order.isProviderBooking
             ? "${widget.order.appearsToBeProviderStaffFare ? "Staff" : "Guest"} | $paymentLabel"
             : paymentLabel;
-        final mediaQuery = MediaQuery.of(context);
         return Scaffold(
           backgroundColor: Colors.white,
-          body: SingleChildScrollView(
-            physics: const NeverScrollableScrollPhysics(),
-            child: SizedBox(
-              height: mediaQuery.size.height,
+          body: SafeArea(
+            child: SingleChildScrollView(
               child: Padding(
-                padding: EdgeInsets.only(
-                  top: mediaQuery.padding.top,
-                  bottom: 12,
-                ),
+                padding: const EdgeInsets.only(bottom: 20),
                 child: Column(
                   children: [
                     const SizedBox(

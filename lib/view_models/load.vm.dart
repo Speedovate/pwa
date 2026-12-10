@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:get/get.dart';
 import 'package:pwa/utils/data.dart';
 import 'package:stacked/stacked.dart';
@@ -10,174 +9,147 @@ import 'package:pwa/models/load_transaction.model.dart';
 
 class LoadViewModel extends BaseViewModel {
   int queryPage = 1;
+  final _partnerMarkupSubscriptions = <StreamSubscription<dynamic>>[];
+  int _partnerMarkupRequest = 0;
+
   LoadRequest loadRequest = LoadRequest();
   List<LoadTransaction> loadTransactions = [];
-  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>?
-      partnerMarkupStream;
-  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>?
-      driverMarkupStream;
-  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>?
-      partnerMarkupTransactionsStream;
-  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>?
-      driverMarkupTransactionsStream;
   double claimablePartnerMarkupAmount = 0;
+  double pendingCashMarkupAmount = 0;
+  double availableClaimableMarkupAmount = 0;
+  double claimedPartnerMarkupAmount = 0;
   double deductibleDriverMarkupAmount = 0;
+  double deductedDriverMarkupAmount = 0;
   bool hasPartnerMarkup = false;
   bool hasDriverMarkup = false;
-  List<Map<String, dynamic>> partnerMarkupTransactions = [];
-  List<Map<String, dynamic>> driverMarkupTransactions = [];
+  List<Map<String, dynamic>> markupTransactions = [];
 
-  bool get hasMarkupHistoryAccess {
-    return hasPartnerMarkup ||
-        hasDriverMarkup ||
-        partnerMarkupTransactions.isNotEmpty ||
-        driverMarkupTransactions.isNotEmpty;
-  }
+  bool get hasMarkupHistoryAccess =>
+      hasPartnerMarkup || hasDriverMarkup || markupTransactions.isNotEmpty;
 
-  String get markupBalanceLabel {
-    if (hasPartnerMarkup && hasDriverMarkup) {
-      return "Available Markup";
-    }
-    if (hasPartnerMarkup) {
-      return "Claimable Partner Markup";
-    }
-    if (hasDriverMarkup) {
-      return "Deductable Driver Markup";
-    }
-    return "Markup Balance";
-  }
+  bool get _showsPartnerMarkup =>
+      hasPartnerMarkup || isBool(AuthService.currentUser?.isProvider);
 
-  double get markupBalanceAmount {
-    if (hasPartnerMarkup && hasDriverMarkup) {
-      return claimablePartnerMarkupAmount + deductibleDriverMarkupAmount;
-    }
-    if (hasPartnerMarkup) {
-      return claimablePartnerMarkupAmount;
-    }
-    if (hasDriverMarkup) {
-      return deductibleDriverMarkupAmount;
-    }
-    return 0;
-  }
+  String get markupBalanceLabel =>
+      _showsPartnerMarkup ? "Claimable" : "Deductible";
 
-  List<Map<String, dynamic>> get markupTransactions {
-    final merged = [
-      ...partnerMarkupTransactions,
-      ...driverMarkupTransactions,
-    ];
-    merged.sort((a, b) {
-      final aCreatedAt = a["created_at"];
-      final bCreatedAt = b["created_at"];
-      if (aCreatedAt is DateTime && bCreatedAt is DateTime) {
-        return bCreatedAt.compareTo(aCreatedAt);
-      }
-      if (aCreatedAt is DateTime) {
-        return -1;
-      }
-      if (bCreatedAt is DateTime) {
-        return 1;
-      }
-      return 0;
-    });
-    return merged;
-  }
+  String get markupSettledLabel => _showsPartnerMarkup ? "Claimed" : "Deducted";
+
+  double get markupBalanceAmount => _showsPartnerMarkup
+      ? claimablePartnerMarkupAmount
+      : deductibleDriverMarkupAmount;
+
+  double get markupSettledAmount => _showsPartnerMarkup
+      ? claimedPartnerMarkupAmount
+      : deductedDriverMarkupAmount;
 
   void initialise() async {
-    startListeningToPartnerMarkup();
+    _listenForPartnerMarkupUpdates();
+    unawaited(refreshPartnerMarkupHistory());
     await getLoadBalance();
     await getLoadTransactions();
   }
 
-  @override
-  void dispose() {
-    partnerMarkupStream?.cancel();
-    driverMarkupStream?.cancel();
-    partnerMarkupTransactionsStream?.cancel();
-    driverMarkupTransactionsStream?.cancel();
-    super.dispose();
+  void _listenForPartnerMarkupUpdates() {
+    final userId = AuthService.currentUser?.id;
+    if (userId == null || _partnerMarkupSubscriptions.isNotEmpty) return;
+
+    const signals = {"users": "syncedAt", "drivers": "updated_at"};
+    for (final signal in signals.entries) {
+      _partnerMarkupSubscriptions.add(fbStore
+          .collection(signal.key)
+          .doc("$userId")
+          .snapshots()
+          .map((snapshot) => snapshot.data()?[signal.value])
+          .distinct()
+          .listen((timestamp) {
+        if (timestamp != null &&
+            !disposed &&
+            AuthService.currentUser?.id == userId) {
+          unawaited(refreshPartnerMarkupHistory());
+          unawaited(_refreshLoadAfterMarkup());
+        }
+      }, onError: (Object _) {
+        // The screen can still load and refresh from the backend.
+      }));
+    }
   }
 
-  void startListeningToPartnerMarkup() {
-    partnerMarkupStream?.cancel();
-    driverMarkupStream?.cancel();
-    partnerMarkupTransactionsStream?.cancel();
-    driverMarkupTransactionsStream?.cancel();
-    if (AuthService.currentUser?.id == null) {
-      claimablePartnerMarkupAmount = 0;
-      deductibleDriverMarkupAmount = 0;
+  Future<void> _refreshLoadAfterMarkup() async {
+    await getLoadBalance();
+    if (!disposed) await getLoadTransactions();
+  }
+
+  int _markupPage = 1;
+  bool hasMoreMarkup = false;
+  bool isLoadingMoreMarkup = false;
+
+  Future<void> loadMoreMarkup() async {
+    if (!hasMoreMarkup || isLoadingMoreMarkup) return;
+    isLoadingMoreMarkup = true;
+    notifyListeners();
+    await refreshPartnerMarkupHistory(append: true);
+  }
+
+  Future<void> refreshPartnerMarkupHistory({bool append = false}) async {
+    final request = ++_partnerMarkupRequest;
+    final page = append ? _markupPage + 1 : 1;
+    if (!append) isLoadingMoreMarkup = false;
+    final userId = AuthService.currentUser?.id;
+    if (userId == null) {
       hasPartnerMarkup = false;
       hasDriverMarkup = false;
-      partnerMarkupTransactions = [];
-      driverMarkupTransactions = [];
+      claimablePartnerMarkupAmount = 0;
+      pendingCashMarkupAmount = 0;
+      availableClaimableMarkupAmount = 0;
+      claimedPartnerMarkupAmount = 0;
+      deductibleDriverMarkupAmount = 0;
+      deductedDriverMarkupAmount = 0;
+      markupTransactions = [];
       notifyListeners();
       return;
     }
-    partnerMarkupStream = fbStore
-        .collection("partners")
-        .doc("${AuthService.currentUser?.id}")
-        .snapshots()
-        .listen(
-      (event) {
-        final data = event.data() ?? {};
-        hasPartnerMarkup = event.exists;
-        claimablePartnerMarkupAmount =
-            (data["claimable_cash_markup_amount"] as num?)?.toDouble() ?? 0;
+
+    try {
+      final data = await loadRequest.bookingMarkup(page: page, paymentMode: 'cash');
+      if (disposed ||
+          request != _partnerMarkupRequest ||
+          AuthService.currentUser?.id != userId) {
+        return;
+      }
+      final partner = data["partner"] as Map<String, dynamic>?;
+      final driver = data["driver"] as Map<String, dynamic>?;
+      hasPartnerMarkup = partner != null;
+      hasDriverMarkup = driver != null;
+      claimablePartnerMarkupAmount =
+          (partner?["claimable_amount"] as num?)?.toDouble() ?? 0;
+      pendingCashMarkupAmount =
+          (partner?["pending_cash_correction_amount"] as num?)?.toDouble() ?? 0;
+      availableClaimableMarkupAmount =
+          (partner?["available_claimable_amount"] as num?)?.toDouble() ??
+              claimablePartnerMarkupAmount;
+      claimedPartnerMarkupAmount =
+          (partner?["claimed_amount"] as num?)?.toDouble() ?? 0;
+      deductedDriverMarkupAmount =
+          (driver?["deducted_amount"] as num?)?.toDouble() ?? 0;
+      deductibleDriverMarkupAmount =
+          (driver?["deductible_amount"] as num?)?.toDouble() ?? 0;
+      final pagination = data["pagination"] as Map?;
+      _markupPage = page;
+      hasMoreMarkup = page < ((pagination?["last_page"] as num?) ?? page);
+      final entries = (data["entries"] as List)
+          .map((entry) => Map<String, dynamic>.from(entry as Map))
+          .toList();
+      markupTransactions = append ? [...markupTransactions, ...entries] : entries;
+      notifyListeners();
+    } catch (_) {
+      // Keep the last loaded markup while the service is unavailable.
+    } finally {
+      if (!disposed && request == _partnerMarkupRequest && AuthService.currentUser?.id == userId) {
+        isLoadingMoreMarkup = false;
         notifyListeners();
-      },
-    );
-    driverMarkupStream = fbStore
-        .collection("drivers")
-        .doc("${AuthService.currentUser?.id}")
-        .snapshots()
-        .listen(
-      (event) {
-        final data = event.data() ?? {};
-        hasDriverMarkup = event.exists;
-        deductibleDriverMarkupAmount =
-            (data["deductible_cash_markup_amount"] as num?)?.toDouble() ?? 0;
-        notifyListeners();
-      },
-    );
-    partnerMarkupTransactionsStream = fbStore
-        .collection("partners")
-        .doc("${AuthService.currentUser?.id}")
-        .collection("transactions_v2")
-        .orderBy("created_at", descending: true)
-        .snapshots()
-        .listen(
-      (event) {
-        partnerMarkupTransactions = event.docs.map((doc) {
-          final data = Map<String, dynamic>.from(doc.data());
-          final createdAt = data["created_at"];
-          if (createdAt is Timestamp) {
-            data["created_at"] = createdAt.toDate();
-          }
-          data["source_type"] = "partner";
-          return data;
-        }).toList();
-        notifyListeners();
-      },
-    );
-    driverMarkupTransactionsStream = fbStore
-        .collection("drivers")
-        .doc("${AuthService.currentUser?.id}")
-        .collection("transactions_v2")
-        .orderBy("created_at", descending: true)
-        .snapshots()
-        .listen(
-      (event) {
-        driverMarkupTransactions = event.docs.map((doc) {
-          final data = Map<String, dynamic>.from(doc.data());
-          final createdAt = data["created_at"];
-          if (createdAt is Timestamp) {
-            data["created_at"] = createdAt.toDate();
-          }
-          data["source_type"] = "driver";
-          return data;
-        }).toList();
-        notifyListeners();
-      },
-    );
+      }
+    }
   }
 
   getLoadBalance() async {
@@ -236,4 +208,12 @@ class LoadViewModel extends BaseViewModel {
       // Top-up launch failures are intentionally ignored here.
     }
   }
+  @override
+  void dispose() {
+    for (final subscription in _partnerMarkupSubscriptions) {
+      unawaited(subscription.cancel());
+    }
+    super.dispose();
+  }
+
 }

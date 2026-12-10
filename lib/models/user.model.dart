@@ -41,6 +41,7 @@ class User {
   String? licenseNumber;
   String? franchiseNumber;
   String? name;
+  String? partnerName;
   String? email;
   String? phone;
   String? rawPhone;
@@ -56,6 +57,8 @@ class User {
   int? cancelCount;
   double? lat;
   double? lng;
+  double? partnerLat;
+  double? partnerLng;
   double? rating;
   bool? isTest;
   bool? isProvider;
@@ -77,6 +80,7 @@ class User {
     this.licenseNumber,
     this.franchiseNumber,
     this.name,
+    this.partnerName,
     this.email,
     this.phone,
     this.rawPhone,
@@ -92,6 +96,8 @@ class User {
     this.cancelCount,
     this.lat,
     this.lng,
+    this.partnerLat,
+    this.partnerLng,
     this.rating,
     this.isTest,
     this.isProvider,
@@ -152,6 +158,7 @@ class User {
           json?["name"],
           "name",
         ),
+        partnerName: parseString(json?["partner_name"], "partner_name"),
         email: parseString(
           json?["email"],
           "email",
@@ -213,6 +220,8 @@ class User {
           json?["lng"],
           "lng",
         ),
+        partnerLat: double.tryParse(json?["partner_lat"]?.toString() ?? ""),
+        partnerLng: double.tryParse(json?["partner_lng"]?.toString() ?? ""),
         rating: parseDouble(
           json?["rating"],
           "rating",
@@ -267,6 +276,7 @@ class User {
         "d_license_number": licenseNumber,
         "franchise_number": franchiseNumber,
         "name": name,
+        "partner_name": partnerName,
         "email": email,
         "phone": phone,
         "plus_phone": phone,
@@ -293,6 +303,8 @@ class User {
         "cancellations": cancelCount,
         "lat": lat,
         "lng": lng,
+        "partner_lat": partnerLat,
+        "partner_lng": partnerLng,
         "rating": rating,
         "is_dev": isBool(isTest),
         "is_test": isBool(isTest),

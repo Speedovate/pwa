@@ -1,7 +1,6 @@
 // ignore_for_file: depend_on_referenced_packages
 
 import 'package:get/get.dart';
-import 'package:intl/intl.dart';
 import 'package:pwa/utils/data.dart';
 import 'package:pwa/utils/functions.dart';
 import 'package:stacked/stacked.dart';
@@ -48,7 +47,7 @@ class _LoadViewState extends State<LoadView> {
   Future<void> _refresh() async {
     if (_isRefreshing) return;
     setState(() => _isRefreshing = true);
-    vm.startListeningToPartnerMarkup();
+    await vm.refreshPartnerMarkupHistory();
     await vm.getLoadBalance();
     await vm.getLoadTransactions(initialLoading: true);
     setState(() => _isRefreshing = false);
@@ -98,32 +97,28 @@ class _LoadViewState extends State<LoadView> {
                 ),
               ),
               const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      vm.markupBalanceLabel,
-                      style: const TextStyle(
-                        height: 1,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFF030744),
+              for (final (label, amount) in [
+                (vm.markupBalanceLabel, vm.markupBalanceAmount),
+                (vm.markupSettledLabel, vm.markupSettledAmount),
+              ])
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        label,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      "₱${vm.markupBalanceAmount.toStringAsFixed(0)}",
-                      style: const TextStyle(
-                        height: 0.95,
-                        fontSize: 24,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFF030744),
+                      Text(
+                        "₱${amount.toStringAsFixed(2)}",
+                        style: const TextStyle(fontSize: 14),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
             ],
           ),
         ),
@@ -133,101 +128,32 @@ class _LoadViewState extends State<LoadView> {
 
   Widget _buildMarkupHistoryList(LoadViewModel vm) {
     if (vm.markupTransactions.isEmpty) {
-      return _buildEmptyHistoryWidget(
-        icon: Icons.inventory_2_outlined,
-        title: "No transactions yet",
-        subtitle: "Your markup history will appear here",
+      return CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(
+          parent: BouncingScrollPhysics(),
+        ),
+        slivers: [
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: _buildEmptyHistoryWidget(
+              icon: Icons.inventory_2_outlined,
+              title: "No transactions yet",
+              subtitle: "Your markup history will appear here",
+            ),
+          ),
+        ],
       );
     }
 
     return ListView.separated(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
-      physics: const BouncingScrollPhysics(),
+      physics: const AlwaysScrollableScrollPhysics(
+        parent: BouncingScrollPhysics(),
+      ),
       itemCount: vm.markupTransactions.length,
       separatorBuilder: (context, index) => const SizedBox(height: 12),
       itemBuilder: (context, index) {
-        final transaction = vm.markupTransactions[index];
-        final createdAt = transaction["created_at"] as DateTime?;
-        final name = transaction["name"]?.toString().trim();
-        final note = transaction["note"]?.toString().trim();
-        final markup = (transaction["amount"] as num?)?.toDouble() ?? 0;
-        final isCredit = isBool(transaction["is_credit"]);
-        final sourceType = "${transaction["source_type"] ?? ""}".trim();
-        final title = name == null || name.isEmpty || name == "null"
-            ? sourceType == "driver"
-                ? "Driver"
-                : "Partner"
-            : name;
-        return Container(
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: const BorderRadius.all(Radius.circular(12)),
-            border: Border.all(
-              width: 1,
-              color: const Color(0xFF030744).withValues(alpha: 0.15),
-            ),
-          ),
-          child: Column(
-            children: [
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  const SizedBox(width: 16),
-                  Text(
-                    title,
-                    style: const TextStyle(
-                      height: 1,
-                      fontSize: 14,
-                      color: Color(0xFF030744),
-                    ),
-                  ),
-                  const Expanded(child: SizedBox()),
-                  Text(
-                    "${isCredit ? "+" : "-"} ₱${markup.toStringAsFixed(0)}",
-                    style: TextStyle(
-                      height: 1,
-                      fontSize: 14,
-                      color: isCredit ? Colors.green : Colors.red,
-                    ),
-                  ),
-                  const SizedBox(width: 16),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Text(
-                      note == null || note.isEmpty || note == "null"
-                          ? "-"
-                          : note,
-                      style: const TextStyle(
-                        height: 1,
-                        fontSize: 14,
-                        color: Color(0xFF030744),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 16),
-                  Text(
-                    createdAt == null
-                        ? ""
-                        : DateFormat("MM/dd/yyyy - h:mm a").format(createdAt),
-                    style: const TextStyle(
-                      height: 1,
-                      fontSize: 14,
-                      color: Color(0xFF030744),
-                    ),
-                  ),
-                  const SizedBox(width: 16),
-                ],
-              ),
-              const SizedBox(height: 16),
-            ],
-          ),
-        );
+        return TransactionListItem.markup(vm.markupTransactions[index]);
       },
     );
   }
@@ -708,6 +634,15 @@ class _LoadViewState extends State<LoadView> {
                 if (isBool(AuthService.currentUser?.isProvider) ||
                     vm.hasMarkupHistoryAccess)
                   _buildMarkupSummaryBar(vm),
+                if (vm.pendingCashMarkupAmount > 0)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
+                    child: Text(
+                      'Cash markup on hold: ₱${vm.pendingCashMarkupAmount.toStringAsFixed(2)}\n'
+                      'Available to claim: ₱${vm.availableClaimableMarkupAmount.toStringAsFixed(2)}',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
                 if (isBool(AuthService.currentUser?.isProvider) ||
                     vm.hasMarkupHistoryAccess)
                   _buildMarkupInfoCard(),
@@ -726,7 +661,20 @@ class _LoadViewState extends State<LoadView> {
                   child: (isBool(AuthService.currentUser?.isProvider) ||
                               vm.hasMarkupHistoryAccess) &&
                           _showMarkupHistory
-                      ? _buildMarkupHistoryList(vm)
+                      ? Column(children: [
+                          Expanded(
+                            child: RefreshIndicator(
+                              color: const Color(0xFF007BFF),
+                              onRefresh: vm.refreshPartnerMarkupHistory,
+                              child: _buildMarkupHistoryList(vm),
+                            ),
+                          ),
+                          if (vm.hasMoreMarkup)
+                            TextButton(
+                              onPressed: vm.isLoadingMoreMarkup ? null : vm.loadMoreMarkup,
+                              child: const Text("Load more"),
+                            ),
+                        ])
                       : vm.isBusy
                           ? Column(
                               children: [

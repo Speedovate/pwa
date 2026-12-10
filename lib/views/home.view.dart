@@ -17,7 +17,6 @@ import 'package:pwa/views/login.view.dart';
 import 'package:pwa/constants/strings.dart';
 import 'package:pinch_zoom/pinch_zoom.dart';
 import 'package:pwa/views/history.view.dart';
-import 'package:pwa/views/partner_panel.view.dart';
 import 'package:pwa/views/profile.view.dart';
 import 'package:pwa/view_models/Load.vm.dart';
 import 'package:pwa/views/settings.view.dart';
@@ -32,6 +31,7 @@ import 'package:pwa/services/push.service.dart';
 import 'package:pwa/view_models/splash.vm.dart';
 import 'package:pwa/services/alert.service.dart';
 import 'package:pwa/widgets/partner_button.dart';
+import 'package:pwa/widgets/partner_dashboard_header.dart';
 import 'package:pwa/widgets/partner_display.dart';
 import 'package:pwa/models/coordinates.model.dart';
 import 'package:pwa/services/storage.service.dart';
@@ -1128,11 +1128,7 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
                     const LoginView(),
                   );
                 } else {
-                  agreed = false;
-                  selfieFile = null;
-                  _navigateWithoutTransition(
-                    const ProfileView(),
-                  );
+                  _openProfile();
                 }
               },
               onLongPress: () {
@@ -1402,45 +1398,6 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
                   );
                 },
               ),
-            if (AuthService.isLoggedIn() && !AuthService.inReviewMode())
-              StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-                stream: fbStore
-                    .collection("access")
-                    .doc("pwa_partners")
-                    .snapshots(),
-                builder: (context, snapshot) {
-                  final allowedUserIds = snapshot.data?.data()?["users"] ?? [];
-                  final currentUserId = "${AuthService.currentUser?.id}";
-                  final hasAccess = allowedUserIds.any(
-                    (id) => "$id" == currentUserId,
-                  );
-                  if (!hasAccess) {
-                    return const SizedBox.shrink();
-                  }
-                  return ListTileWidget(
-                    leading: const Icon(
-                      Icons.people_outline,
-                      color: Color(
-                        0xFF030744,
-                      ),
-                    ),
-                    title: const Text(
-                      "Partner Panel",
-                      style: TextStyle(
-                        color: Color(
-                          0xFF030744,
-                        ),
-                      ),
-                    ),
-                    onTap: () {
-                      _closeIOSMenu();
-                      _navigateWithoutTransition(
-                        const PartnerPanelView(),
-                      );
-                    },
-                  );
-                },
-              ),
             ListTileWidget(
               leading: const Icon(
                 Icons.code,
@@ -1479,6 +1436,12 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.zero),
       child: content,
     );
+  }
+
+  void _openProfile() {
+    agreed = false;
+    selfieFile = null;
+    _navigateWithoutTransition(const ProfileView());
   }
 
   Future<T?> _navigateWithoutTransition<T>(Widget page) {
@@ -2720,60 +2683,18 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
                                                     ),
                                                     child: Column(
                                                       children: [
-                                                        Row(
-                                                          children: [
-                                                            const Text(
-                                                              "Payment Mode",
-                                                              style: TextStyle(
-                                                                fontWeight:
-                                                                    FontWeight
-                                                                        .w600,
-                                                                color: Color(
-                                                                  0xFF030744,
-                                                                ),
-                                                              ),
-                                                            ),
-                                                            const Expanded(
-                                                              child: SizedBox
-                                                                  .shrink(),
-                                                            ),
-                                                            Container(
-                                                              padding:
-                                                                  const EdgeInsets
-                                                                      .symmetric(
-                                                                horizontal: 10,
-                                                                vertical: 6,
-                                                              ),
-                                                              decoration:
-                                                                  BoxDecoration(
-                                                                color: Colors
-                                                                    .red
-                                                                    .withValues(
-                                                                  alpha: 0.08,
-                                                                ),
-                                                                borderRadius:
-                                                                    const BorderRadius
-                                                                        .all(
-                                                                  Radius
-                                                                      .circular(
-                                                                    999,
-                                                                  ),
-                                                                ),
-                                                              ),
-                                                              child: const Text(
-                                                                "Locked",
-                                                                style:
-                                                                    TextStyle(
-                                                                  fontSize: 11,
-                                                                  fontWeight:
-                                                                      FontWeight
-                                                                          .w600,
-                                                                  color: Colors
-                                                                      .red,
-                                                                ),
-                                                              ),
-                                                            ),
-                                                          ],
+                                                        PartnerDashboardHeader(
+                                                          brand: AuthService
+                                                              .currentUser
+                                                              ?.partnerName,
+                                                          accountName: AuthService
+                                                              .currentUser?.name,
+                                                          avatar:
+                                                              _buildCurrentUserDrawerAvatar(),
+                                                          paymentMode: vm
+                                                              .providerDisplayPaymentMode,
+                                                          onOpenProfile:
+                                                              _openProfile,
                                                         ),
                                                         const SizedBox(
                                                             height: 12),
@@ -2799,10 +2720,11 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
                                                           ),
                                                           child: Center(
                                                             child: Text(
-                                                              vm.providerDisplayPaymentMode ==
-                                                                      "cash"
-                                                                  ? "Cash: Pay Your Driver"
-                                                                  : "Load: Auto Deduction",
+                                                              switch (vm.providerDisplayPaymentMode) {
+                                                                "cash" => "Cash: Pay Your Driver",
+                                                                "load" => "Load: Auto Deduction",
+                                                                _ => "Payment mode unavailable",
+                                                              },
                                                               textAlign:
                                                                   TextAlign
                                                                       .center,
@@ -4654,9 +4576,6 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
                                                                   return "BOOK";
                                                                 } else if (shouldReport) {
                                                                   return "REPORT";
-                                                                } else if (vm
-                                                                    .canOpenCancelFlow) {
-                                                                  return "CANCEL";
                                                                 }
                                                                 return "CANCEL";
                                                               })(),
@@ -4752,39 +4671,12 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
                                                                         vm.vehicleTypes)) {
                                                                       vm.processNewOrder();
                                                                     }
-                                                                  } else if (((vm.ongoingOrder?.status ?? "")
-                                                                              .trim()
-                                                                              .toLowerCase() ==
-                                                                          "enroute") ||
-                                                                      ((vm.ongoingOrder?.status ?? "")
-                                                                              .trim()
-                                                                              .toLowerCase() ==
-                                                                          "delivered")) {
-                                                                    _openSupportChannel(
-                                                                        vm);
                                                                   } else if (vm
                                                                       .shouldShowActiveCancelAction) {
                                                                     vm.cancelOrder();
                                                                   } else {
-                                                                    final status = (vm.ongoingOrder?.status ??
-                                                                            "")
-                                                                        .trim()
-                                                                        .toLowerCase();
-                                                                    if (status == "pending" ||
-                                                                        status ==
-                                                                            "enroute" ||
-                                                                        status ==
-                                                                            "preparing" ||
-                                                                        status ==
-                                                                            "delivered" ||
-                                                                        status
-                                                                            .isEmpty) {
-                                                                      _openSupportChannel(
-                                                                          vm);
-                                                                    } else {
-                                                                      _openSupportChannel(
-                                                                          vm);
-                                                                    }
+                                                                    await _openSupportChannel(
+                                                                        vm);
                                                                   }
                                                                 }
                                                               },
@@ -4862,7 +4754,7 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
                                                                                 : "${vm.ongoingOrder!.taxiOrder?.tripDetails?.kmDistance?.toStringAsFixed(0)} km"
                                                                             : vm.isPreparing
                                                                                 ? "•••"
-                                                                                : "${vm.displayedPendingDriverOngoingOrderFare.toStringAsFixed(0)} ${vm.ongoingOrder!.paymentMethodId == 1 ? "Cash" : "Load"}"
+                                                                                : "${formatBookingFare(vm.displayedPendingDriverOngoingOrderFare)} ${vm.ongoingOrder!.paymentLabel}"
                                                                         : vm.selectedVehicle == null
                                                                             ? AuthService.inReviewMode()
                                                                                 ? vm.isPreparing
@@ -4877,7 +4769,7 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
                                                                                     : "${vm.selectedVehicle?.kmDistance?.toStringAsFixed(0)} km"
                                                                                 : vm.isPreparing
                                                                                     ? "•••"
-                                                                                    : "${vm.displayedPreBookingFare.toStringAsFixed(0)} ${vm.paymentId == 1 ? "Cash" : "Load"}",
+                                                                                    : "${formatBookingFare(vm.displayedPreBookingFare)} ${vm.paymentId == 1 ? "Cash" : "Load"}",
                                                                     textAlign:
                                                                         TextAlign
                                                                             .center,
@@ -5559,7 +5451,7 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
                                                                   .shrink(),
                                                             ),
                                                             Text(
-                                                              "₱${vm.displayedCompletedReceiptFare.toStringAsFixed(0)}",
+                                                              "₱${formatBookingFare(vm.displayedCompletedReceiptFare)}",
                                                               style:
                                                                   const TextStyle(
                                                                 color: Color(
