@@ -49,3 +49,17 @@ enum ServiceOption {
         (words.contains('sabie') && words.contains('bakes'));
   }
 }
+
+/// A tour booking (`trip_details.booking_service` is "tour", or it carries its tour).
+bool isTourOrder(Order order) =>
+    order.taxiOrder?.tripDetails?.bookingService == 'tour' || order.taxiOrder?.tourOrder != null;
+
+/// The service a booking was, as the home page names them: Tour, Errand, Eat Out or Tricycle.
+String bookingServiceLabel(Order order) {
+  if (isTourOrder(order)) return 'Tour';
+  return switch (ServiceOption.fromOrder(order)) {
+    ServiceOption.errands => 'Errand',
+    ServiceOption.eatOut => 'Eat Out',
+    _ => 'Tricycle',
+  };
+}

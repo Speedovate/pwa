@@ -618,7 +618,8 @@ class _DetailsViewState extends State<DetailsView> {
                         fareText: visibleTotalFare.toStringAsFixed(0),
                         reviewMode: AuthService.inReviewMode(),
                         map: _hasOrderMapCoordinates ? _buildOrderMap() : null,
-                        routeActions: _buildHistoryRouteActions(),
+                        // A tour can't be rebooked as a ride (it would go pickup → drop-off only).
+                        routeActions: isTourOrder(widget.order) ? null : _buildHistoryRouteActions(),
                       ),
                     ),
                     const SizedBox(height: 20),

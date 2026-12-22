@@ -233,10 +233,22 @@ class _OrderListItemState extends State<OrderListItem> {
                       spacing: 8,
                       runSpacing: 6,
                       children: [
-                        _historyPill(
-                          "${widget.order.id ?? '---'}",
-                          background: const Color(0xFF030744).withValues(alpha: 0.08),
-                          foreground: const Color(0xFF030744),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _historyPill(
+                              "${widget.order.id ?? '---'}",
+                              background: const Color(0xFF030744).withValues(alpha: 0.08),
+                              foreground: const Color(0xFF030744),
+                            ),
+                            const SizedBox(width: 6),
+                            // Which service the booking was (Tricycle, Tour, Errand, Eat Out).
+                            _historyPill(
+                              bookingServiceLabel(widget.order),
+                              background: const Color(0xFF007BFF).withValues(alpha: 0.1),
+                              foreground: const Color(0xFF0062CC),
+                            ),
+                          ],
                         ),
                         _historyPill(
                           orderStatusLabel(
@@ -311,7 +323,8 @@ class _OrderListItemState extends State<OrderListItem> {
                     const SizedBox(width: 12),
                   ],
                 ),
-                if (!isReviewMode) ...[
+                // A tour can't be rebooked as a ride (it would go pickup → drop-off only).
+                if (!isReviewMode && !isTourOrder(widget.order)) ...[
                   const SizedBox(height: 8),
                   Listener(
                     behavior: HitTestBehavior.translucent,
@@ -354,19 +367,8 @@ class _OrderListItemState extends State<OrderListItem> {
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: Row(
                     children: [
-                      Expanded(
-                        child: FittedBox(
-                          alignment: Alignment.centerLeft,
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            ServiceOption.fromOrder(widget.order).label,
-                            style: const TextStyle(
-                              height: 1.05,
-                              color: Color(0xFF030744),
-                            ),
-                          ),
-                        ),
-                      ),
+                      // The service is the pill at the top; this keeps the date centred.
+                      const Spacer(),
                       Expanded(
                         flex: 3,
                         child: Center(

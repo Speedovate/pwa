@@ -7,7 +7,7 @@ import 'package:stacked/stacked.dart';
 import 'package:flutter/material.dart';
 import 'package:georange/georange.dart';
 import 'package:pwa/utils/functions.dart';
-import 'package:pwa/views/home.view.dart';
+import 'package:pwa/views/main_home.view.dart';
 import 'package:pwa/constants/lotties.dart';
 import 'package:pwa/constants/strings.dart';
 import 'package:pwa/requests/auth.request.dart';
@@ -163,7 +163,7 @@ class LoginViewModel extends BaseViewModel {
             a,
             b,
           ) =>
-              const HomeView(),
+              const MainHomeView(),
         ),
         (route) => false,
       );

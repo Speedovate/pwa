@@ -141,7 +141,7 @@ class BookingSummaryCard extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  "${service.label} Booking",
+                  "${isTourOrder(order) ? 'Tour' : service.label} Booking",
                   style: const TextStyle(
                     height: 1,
                     fontSize: 14,
