@@ -6,7 +6,7 @@ import 'package:stacked/stacked.dart';
 import 'package:flutter/material.dart';
 import 'package:georange/georange.dart';
 import 'package:pwa/utils/functions.dart';
-import 'package:pwa/views/home.view.dart';
+import 'package:pwa/views/main_home.view.dart';
 import 'package:pwa/views/intro.view.dart';
 import 'package:pwa/constants/strings.dart';
 import 'package:pwa/models/address.model.dart';
@@ -195,7 +195,7 @@ class SplashViewModel extends BaseViewModel {
             a,
             b,
           ) =>
-              const HomeView(),
+              const MainHomeView(),
         ),
         (route) => false,
       );

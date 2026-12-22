@@ -1,6 +1,8 @@
 // ignore_for_file: depend_on_referenced_packages
 
 import 'package:pwa/widgets/booking_driver_identity.dart';
+import 'package:pwa/models/tour_trip.model.dart';
+import 'package:pwa/widgets/tour/tour_trip_panel.widget.dart';
 import 'package:pwa/widgets/booking_summary_card.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'dart:async';
@@ -20,7 +22,6 @@ import 'package:pwa/constants/colors.dart';
 import 'package:pwa/constants/images.dart';
 import 'package:pwa/constants/lotties.dart';
 import 'package:pwa/views/login.view.dart';
-import 'package:pwa/constants/strings.dart';
 import 'package:pinch_zoom/pinch_zoom.dart';
 import 'package:pwa/views/history.view.dart';
 import 'package:pwa/views/profile.view.dart';
@@ -31,7 +32,6 @@ import 'package:pwa/widgets/gmap.widget.dart';
 import 'package:pwa/view_models/home.vm.dart';
 import 'package:pwa/utils/map_types.dart' as gmaps;
 import 'package:pwa/models/address.model.dart';
-import 'package:pwa/models/banner.dart' as promo;
 import 'package:pwa/widgets/button.widget.dart';
 import 'package:pwa/widgets/text_field.widget.dart';
 import 'package:pwa/widgets/errands_hint.widget.dart';
@@ -52,7 +52,11 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:url_launcher/url_launcher_string.dart';
 
 class HomeView extends StatefulWidget {
-  const HomeView({super.key});
+  const HomeView({super.key, this.historyRoute});
+
+  /// Rebook / Reverse picked in History on the home page ({pickup, dropoff, service,
+  /// rebookNote}): shown on the map once the screen is ready. Null: as before.
+  final Map<String, dynamic>? historyRoute;
 
   @override
   State<HomeView> createState() => _HomeViewState();
@@ -66,6 +70,9 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
   static const double _currentUserTopHalfVisibleFractionWeb = 0.55;
   static const double _currentUserTopHalfVisibleFractionMobile = 0.60;
   static const Duration _homeMapDragUnlockDelay = Duration(seconds: 1);
+
+  /// Tour trips: the status bar and the timeline handle drag the stop list taller or shorter.
+  final _tourSheet = TourSheetController();
   ValueNotifier<int> itemsIndex = ValueNotifier(0);
   final HomeViewModel homeViewModel = HomeViewModel();
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
@@ -77,7 +84,6 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
   bool _isIOSMenuOpen = false;
   bool _acceptedDefaultLocationFallback = false;
   bool _keepHomeMapInteractionBlocked = false;
-  bool _isPressingServicesButton = false;
 
   @override
   void initState() {
@@ -135,15 +141,6 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
         });
       },
     );
-  }
-
-  void _setServicesButtonPressActive(bool isPressed) {
-    if (_isPressingServicesButton == isPressed || !mounted) {
-      return;
-    }
-    setState(() {
-      _isPressingServicesButton = isPressed;
-    });
   }
 
   Future<void> _handlePendingHomeDrawerDialog() async {
@@ -274,113 +271,6 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
 
   void _closeHomeDrawer() {
     _closeIOSMenu();
-  }
-
-  Future<List<promo.Banner>> _loadServicePromotions() async {
-    if (gBanners.isEmpty) {
-      await SplashViewModel().getBanners();
-    }
-    return List.of(gBanners);
-  }
-
-  Widget _buildMoreServicesButton(HomeViewModel vm) {
-    const blue = Color(0xFF007BFF);
-    const radius = 24.0;
-
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(radius),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF030744).withValues(alpha: 0.25),
-            blurRadius: 2,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: WidgetButton(
-        mainColor: Colors.white,
-        suppressInteraction: true,
-        borderRadius: radius,
-        onTapStart: () => _setServicesButtonPressActive(true),
-        onTapEnd: () => _setServicesButtonPressActive(false),
-        onTap: () => _openServices(vm),
-        child: const SizedBox(
-          height: 48,
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: 16),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.apps_rounded, color: blue, size: 20),
-                SizedBox(width: 8),
-                Text(
-                  "More Services",
-                  style: TextStyle(color: blue, fontWeight: FontWeight.w600),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _openServices(HomeViewModel vm) async {
-    if (!vm.canOpenServices) return;
-    final showPromotions =
-        isBool(AppStrings.homeSettingsObject?["show_ad"] ?? true);
-    final promotions = showPromotions ? _loadServicePromotions() : null;
-    final selection = await Navigator.of(context).push<ServicesSelection>(
-      MaterialPageRoute<ServicesSelection>(
-        builder: (_) => ServicesView(
-          promotions: promotions,
-          selectedService: vm.bookingService,
-        ),
-      ),
-    );
-    if (!mounted || selection == null || !vm.canOpenServices) {
-      return;
-    }
-    final (service: service, dropoff: branch) = selection;
-    if (branch == null) {
-      _selectBookingService(vm, service);
-      return;
-    }
-
-    if (!AuthService.isLoggedIn()) {
-      await Navigator.of(context).push<void>(
-        MaterialPageRoute<void>(builder: (_) => const LoginView()),
-      );
-      return;
-    }
-
-    final destinationService = service ?? vm.bookingService.forDropoff(branch);
-    final pickup = pickupAddress;
-    if (pickup == null) {
-      setState(() => dropoffAddress = branch);
-      _selectBookingService(vm, destinationService);
-      showError("Please select a pickup location first");
-      return;
-    }
-
-    _selectBookingService(vm, destinationService, deferPricing: true);
-    await vm.previewSelectedRouteOnHome(
-      pickup: pickup,
-      dropoff: branch,
-      animateMap: true,
-    );
-  }
-
-  void _selectBookingService(HomeViewModel vm, ServiceOption? service,
-      {bool deferPricing = false}) {
-    if (!mounted ||
-        service == null ||
-        !service.canBook ||
-        vm.bookingService == service) {
-      return;
-    }
-    setState(() => vm.selectBookingService(service, deferPricing: deferPricing));
   }
 
   Widget _buildErrandsNote(HomeViewModel vm, {String? activeNote}) {
@@ -667,6 +557,18 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
       ),
     );
   }
+
+  /// The tour of the ongoing booking while it is active; null for every other booking.
+  TourTrip? _ongoingTour(HomeViewModel vm) {
+    final order = vm.ongoingOrder;
+    if (order == null || order.status == "cancelled" || order.status == "delivered") {
+      return null;
+    }
+    return order.taxiOrder?.tourOrder;
+  }
+
+  bool _tourStarted(HomeViewModel vm) =>
+      _ongoingTour(vm) != null && vm.ongoingOrder?.status == "enroute";
 
   bool _hasAssignedDriver(
     HomeViewModel vm, {
@@ -2022,6 +1924,7 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
     _errandsNoteFocus.dispose();
     _keyboardInsetNotifier.dispose();
     itemsIndex.dispose();
+    _tourSheet.dispose();
     super.dispose();
   }
 
@@ -2029,7 +1932,12 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     return ViewModelBuilder<HomeViewModel>.reactive(
       viewModelBuilder: () => homeViewModel,
-      onViewModelReady: (vm) => vm.initialise(),
+      onViewModelReady: (vm) async {
+        await vm.initialise();
+        if (widget.historyRoute != null && mounted) {
+          await _syncHomeAfterHistoryRouteSelection(vm, widget.historyRoute);
+        }
+      },
       builder: (context, vm, child) {
         final mediaQuery = MediaQuery.of(context);
         vm.updateRouteBoundsTopInset(mediaQuery.padding.top);
@@ -2221,7 +2129,6 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
                                                         vm.isCameraMovePending));
                                         final canInteractWithMap =
                                             !_keepHomeMapInteractionBlocked &&
-                                                !_isPressingServicesButton &&
                                                 !shouldShowHomeMapLoadingIndicator &&
                                                 !vm.isMapInteractionLocked;
                                         return GoogleMapWidget(
@@ -2317,12 +2224,20 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
                                     Positioned(
                                       top: mediaQuery.padding.top + 20,
                                       left: 20,
-                                      child: FloatingButton(
-                                        icon: Icons.menu,
-                                        onTap: () {
-                                          _toggleHomeMenu();
-                                        },
-                                      ),
+                                      // Opened from the home page: a back arrow to it (iPhone has no
+                                      // back button; the home page has the menu). Otherwise the menu.
+                                      child: Navigator.of(context).canPop()
+                                          ? FloatingButton(
+                                              icon: Icons.arrow_back_rounded,
+                                              onTap: () =>
+                                                  Navigator.of(context).maybePop(),
+                                            )
+                                          : FloatingButton(
+                                              icon: Icons.menu,
+                                              onTap: () {
+                                                _toggleHomeMenu();
+                                              },
+                                            ),
                                     ),
                                     !isBool(
                                               AuthService
@@ -2512,24 +2427,6 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
                                         ],
                                       ),
                                     ),
-                                    if (vm.ongoingOrder == null)
-                                      ValueListenableBuilder<bool>(
-                                        valueListenable: vm.showServicesButton,
-                                        builder: (_, showServicesButton, __) {
-                                          if (!showServicesButton ||
-                                              !vm.canOpenServices) {
-                                            return const SizedBox.shrink();
-                                          }
-                                          return Positioned(
-                                            left: 0,
-                                            right: 0,
-                                            bottom: 20,
-                                            child: Center(
-                                              child: _buildMoreServicesButton(vm),
-                                            ),
-                                          );
-                                        },
-                                      ),
                                     ValueListenableBuilder<bool>(
                                       valueListenable:
                                           vm.showMapLoadingIndicator,
@@ -3335,7 +3232,16 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
                                                               child: Column(
                                                                 children: [
                                                                   Expanded(
-                                                                    child:
+                                                                    // Tour: drag the bar to see more or fewer stops (Tour WP-10).
+                                                                    child: GestureDetector(
+                                                                      behavior: HitTestBehavior.opaque,
+                                                                      onVerticalDragUpdate: _ongoingTour(vm) == null
+                                                                          ? null
+                                                                          : (details) => _tourSheet.dragBy(details.delta.dy),
+                                                                      onVerticalDragEnd: _ongoingTour(vm) == null
+                                                                          ? null
+                                                                          : (details) => _tourSheet.settle(details.primaryVelocity ?? 0),
+                                                                      child:
                                                                         Container(
                                                                       decoration:
                                                                           BoxDecoration(
@@ -3363,7 +3269,7 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
                                                                                     maxWidth: 800,
                                                                                   ),
                                                                                   child: Text(
-                                                                                    "${vm.ongoingOrder!.id} | ${ServiceOption.fromOrder(vm.ongoingOrder!).label} | ${() {
+                                                                                    "${vm.ongoingOrder!.id} | ${_ongoingTour(vm) != null ? "Tour" : ServiceOption.fromOrder(vm.ongoingOrder!).label} | ${() {
                                                                                       if (vm.ongoingOrder?.status == "pending") {
                                                                                         if (!vm.ongoingOrder!.hasAssignedDriver) {
                                                                                           return "Finding a Driver";
@@ -3375,7 +3281,8 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
                                                                                       } else if (vm.ongoingOrder?.status == "ready") {
                                                                                         return "Arrived at Pickup";
                                                                                       } else if (vm.ongoingOrder?.status == "enroute") {
-                                                                                        return "Going to Dropoff";
+                                                                                        final tour = _ongoingTour(vm);
+                                                                                        return tour != null ? tourTripStatus(tour) : "Going to Dropoff";
                                                                                       } else if (vm.ongoingOrder?.status == "delivered") {
                                                                                         return "Completed";
                                                                                       } else if (vm.ongoingOrder?.status == "cancelled") {
@@ -3397,6 +3304,7 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
                                                                           ),
                                                                         ],
                                                                       ),
+                                                                    ),
                                                                     ),
                                                                   ),
                                                                   vm.ongoingOrder!
@@ -3721,11 +3629,7 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
                                                                             return Row(
                                                                               mainAxisAlignment: MainAxisAlignment.center,
                                                                               children: [
-                                                                                InkWell(
-                                                                                  borderRadius: BorderRadius.circular(8),
-                                                                                  onTap: vm.canOpenServices ? () => _openServices(vm) : null,
-                                                                                  child: tricycleCard,
-                                                                                ),
+                                                                                tricycleCard,
                                                                                 const SizedBox(
                                                                                   width: 15,
                                                                                 ),
@@ -4021,8 +3925,24 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
                                                                 ),
                                                               ],
                                                             ),
+                                                  // Tour: the timeline takes the place of the pickup and drop-off rows (Tour WP-10).
+                                                  if (_ongoingTour(vm) != null)
+                                                    Padding(
+                                                      padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+                                                      child: ConstrainedBox(
+                                                        constraints: const BoxConstraints(maxWidth: 800),
+                                                        child: TourTripPanel(
+                                                          trip: _ongoingTour(vm)!,
+                                                          started: vm.ongoingOrder?.status == "enroute",
+                                                          pickupAddress: vm.ongoingOrder?.taxiOrder?.pickupAddress,
+                                                          dropoffAddress: vm.ongoingOrder?.taxiOrder?.dropoffAddress,
+                                                          controller: _tourSheet,
+                                                        ),
+                                                      ),
+                                                    ),
                                                   if (showErrandsNote)
                                                     _buildErrandsNote(vm, activeNote: activeNote),
+                                                  if (_ongoingTour(vm) == null)
                                                   Padding(
                                                     padding: const EdgeInsets
                                                         .symmetric(
@@ -4216,6 +4136,7 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
                                                       ),
                                                     ),
                                                   ),
+                                                  if (_ongoingTour(vm) == null)
                                                   Padding(
                                                     padding: const EdgeInsets
                                                         .symmetric(
@@ -4372,6 +4293,7 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
                                                       ),
                                                       child: Row(
                                                         children: [
+                                                          if (!_tourStarted(vm))
                                                           SizedBox(
                                                             width:
                                                                 bookingCardSize,
@@ -4459,6 +4381,7 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
                                                               ),
                                                             ),
                                                           ),
+                                                          if (!_tourStarted(vm))
                                                           const SizedBox(
                                                               width: 15),
                                                           Expanded(

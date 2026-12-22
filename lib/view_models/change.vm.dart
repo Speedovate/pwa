@@ -2,7 +2,7 @@ import 'package:get/get.dart';
 import 'package:stacked/stacked.dart';
 import 'package:flutter/material.dart';
 import 'package:pwa/views/intro.view.dart';
-import 'package:pwa/views/home.view.dart';
+import 'package:pwa/views/main_home.view.dart';
 import 'package:pwa/views/login.view.dart';
 import 'package:pwa/constants/lotties.dart';
 import 'package:pwa/requests/auth.request.dart';
@@ -101,7 +101,7 @@ class ChangeViewModel extends BaseViewModel {
             content: "Your password has been changed",
           );
           Get.offAll(
-            () => const HomeView(),
+            () => const MainHomeView(),
             transition: Transition.noTransition,
             duration: Duration.zero,
           );

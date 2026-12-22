@@ -1,5 +1,11 @@
 class Api {
-  static const String baseUrl = 'https://ppctoda.com/api';
+  // Production by default, so release builds are unchanged. For the dev
+  // server run with --dart-define=API_BASE_URL=https://todapal.com/api
+  // (npm run dev:web / dev:android, or the "Dev server" launch profiles).
+  static const String baseUrl = String.fromEnvironment(
+    'API_BASE_URL',
+    defaultValue: 'https://ppctoda.com/api',
+  );
 
   static const fcm = "/fcm";
 
@@ -8,6 +14,12 @@ class Api {
   static const coupons = "/coupons";
   static const appConfigs = "/config/app";
   static const homeConfigs = "/config/home";
+
+  /// Tour (new endpoints; only used while home settings say tour_enabled)
+  static const tours = "/tours";
+  static const tourRoute = "/tour/route";
+  static const tourBestOrder = "/tour/route/best-order";
+  static const tourBook = "/tour/book";
 
   /// Geo
   static const geoPolylines = "/geo/v2/polylines";
