@@ -242,9 +242,9 @@ class _OrderListItemState extends State<OrderListItem> {
                               foreground: const Color(0xFF030744),
                             ),
                             const SizedBox(width: 6),
-                            // Which service the booking was (Tricycle, Tour, Errand, Eat Out).
+                            // Which service the booking was (Express, Tour, Errand, Eat Out).
                             _historyPill(
-                              bookingServiceLabel(widget.order),
+                              ServiceOption.fromOrder(widget.order).label,
                               background: const Color(0xFF007BFF).withValues(alpha: 0.1),
                               foreground: const Color(0xFF0062CC),
                             ),

@@ -168,7 +168,7 @@ void main() {
     }
     expect(find.text('History'), findsOneWidget);
     expect(find.text('123'), findsOneWidget);
-    expect(find.text('Tricycle'), findsOneWidget);
+    expect(find.text('Express'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -202,12 +202,11 @@ void main() {
     }
   });
 
-  // [label]: the booking details title; [listLabel]: the service pill in History (home page names).
-  for (final (label, listLabel, dropoff, luggage) in [
-    ('Express', 'Tricycle', 'SM Puerto Princesa', false),
-    ('Errand', 'Errand', 'Sabie Bakes', true),
-    ('Eat Out', 'Eat Out', 'Max and Bunny SM Branch', false),
-    ('Eat Out', 'Eat Out', 'SABIE BAKES BM Road', false),
+  for (final (label, dropoff, luggage) in [
+    ('Express', 'SM Puerto Princesa', false),
+    ('Errand', 'Sabie Bakes', true),
+    ('Eat Out', 'Max and Bunny SM Branch', false),
+    ('Eat Out', 'SABIE BAKES BM Road', false),
   ]) {
     testWidgets(
         'Failed $label ride to $dropoff keeps service and status separate',
@@ -230,10 +229,10 @@ void main() {
       expect(pill.style?.fontWeight, FontWeight.normal);
       expect(find.textContaining('Via '), findsNothing);
       // The service is its own pill next to the booking number, apart from the status.
-      expect(find.text(listLabel), findsOneWidget);
-      expect(tester.widget<Text>(find.text(listLabel)).style?.color,
+      expect(find.text(label), findsOneWidget);
+      expect(tester.widget<Text>(find.text(label)).style?.color,
           const Color(0xFF0062CC));
-      expect(tester.getCenter(find.text(listLabel)).dy,
+      expect(tester.getCenter(find.text(label)).dy,
           closeTo(tester.getCenter(find.text('231')).dy, 1));
       double pillHeight(String text) => tester
           .getSize(find
@@ -244,7 +243,7 @@ void main() {
               .first)
           .height;
       expect(pillHeight('231'), pillHeight('Failed'));
-      expect(pillHeight(listLabel), pillHeight('231'));
+      expect(pillHeight(label), pillHeight('231'));
       expect(find.text('Failed'), findsOneWidget);
       await tester.pumpWidget(MaterialApp(
         home: DetailsView(order: order, hvm: home),
@@ -284,7 +283,7 @@ void main() {
     );
 
     expect(find.text('123'), findsOneWidget);
-    expect(find.text('Tricycle'), findsOneWidget);
+    expect(find.text('Express'), findsOneWidget);
     expect(find.text('Rebook'), findsOneWidget);
     expect(find.text('Reverse'), findsOneWidget);
     expect(tester.widget<Text>(find.text('150 Cash')).style?.color,

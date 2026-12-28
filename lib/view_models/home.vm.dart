@@ -1291,8 +1291,31 @@ class HomeViewModel extends GMapViewModel {
     }
   }
 
+  /// Back from the Tour screens: show the booked tour, if any, and the Load it was paid with.
+  Future<void> refreshAfterTour() async {
+    await Future.wait([
+      ensureInitialOngoingOrderLoaded(forceRefresh: true),
+      LoadViewModel().getLoadBalance(),
+    ]);
+  }
+
+  /// Fresh home settings at start, so switching Tour on or off in admin shows without
+  /// waiting for the next settings sync. On failure the saved settings stay.
+  Future<void> refreshHomeSettings() async {
+    try {
+      final response = await settingsRequest.homeSettingsRequest();
+      if (!response.allGood) throw 'status ${response.code}';
+      await AppStrings.saveHomeSettingsToStorage(jsonEncode(response.body));
+      await AppStrings.getHomeSettingsFromStorage();
+      if (!disposed) notifyListeners();
+    } catch (e) {
+      debugPrint('HOME_SETTINGS_ERR ${e is String ? e : e.runtimeType}');
+    }
+  }
+
   initialise() async {
     notifyListeners();
+    unawaited(refreshHomeSettings());
     if (AuthService.isLoggedIn()) {
       if (ongoingOrder == null) {
         ensureInitialOngoingOrderLoaded();

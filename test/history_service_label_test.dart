@@ -24,15 +24,15 @@ Order _order({String? bookingService, bool luggage = false, String dropoff = 'Ma
 
 void main() {
   test('each booking is named by its service', () {
-    expect(bookingServiceLabel(_order(bookingService: 'tour')), 'Tour');
+    expect(ServiceOption.fromOrder(_order(bookingService: 'tour')).label, 'Tour');
     expect(isTourOrder(_order(bookingService: 'tour')), isTrue);
-    expect(bookingServiceLabel(_order(luggage: true)), 'Errand');
-    expect(bookingServiceLabel(_order(bookingService: 'eat_out')), 'Eat Out');
-    expect(bookingServiceLabel(_order()), 'Tricycle');
+    expect(ServiceOption.fromOrder(_order(luggage: true)).label, 'Errand');
+    expect(ServiceOption.fromOrder(_order(bookingService: 'eat_out')).label, 'Eat Out');
+    expect(ServiceOption.fromOrder(_order()).label, 'Express');
     expect(isTourOrder(_order()), isFalse);
   });
 
-  for (final (service, label, canRebook) in [('tour', 'Tour', false), (null, 'Tricycle', true)]) {
+  for (final (service, label, canRebook) in [('tour', 'Tour', false), (null, 'Express', true)]) {
     testWidgets('History shows "$label"; Rebook ${canRebook ? 'shown' : 'hidden'}', (tester) async {
       final home = HomeViewModel();
       addTearDown(home.dispose);

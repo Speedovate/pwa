@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:get/get.dart' show Get, GetNavigation;
 import 'package:intl/intl.dart';
 import 'package:pwa/models/tour_route.model.dart';
 import 'package:pwa/models/tour_spot.model.dart';
+import 'package:pwa/services/alert.service.dart';
 import 'package:pwa/utils/data.dart';
 import 'package:pwa/utils/functions.dart';
 import 'package:pwa/view_models/tour_itinerary.vm.dart';
@@ -102,7 +104,7 @@ class TourItineraryView extends StatelessWidget {
           },
         );
       case TourBookingState.editing:
-        return _BookBar(vm: vm, onBook: () => _book(context, vm));
+        return _BookBar(vm: vm, onBook: () => _confirmAndBook(context, vm));
     }
   }
 
@@ -258,6 +260,34 @@ class TourItineraryView extends StatelessWidget {
             ? 'Saved ${tourDuration(saved)} of travel.'
             : 'This is already the quickest order.'),
       ));
+  }
+
+  /// Book with the drop-off still at the pickup asks first: it's the default, so the customer
+  /// may not have noticed it. Closing the question books nothing.
+  static Future<void> _confirmAndBook(
+      BuildContext context, TourItineraryViewModel vm) async {
+    if (vm.dropoff == null) {
+      bool? samePlace;
+      void answer(bool same) {
+        samePlace = same;
+        Get.back();
+      }
+
+      final pickup = (vm.pickup?.addressLine ?? '').trim();
+      await AlertService().showAppAlert(
+        title: 'Same as your pickup?',
+        content: 'Your tour will end where it starts'
+            '${pickup.isEmpty ? '' : ': $pickup'}. Is that where you want to be dropped off?',
+        hideCancel: false,
+        cancelText: 'Change',
+        cancelAction: () => answer(false),
+        confirmText: 'Yes, book',
+        confirmAction: () => answer(true),
+      );
+      if (!context.mounted || samePlace == null) return;
+      if (samePlace == false) return _pickDropoff(context, vm);
+    }
+    await _book(context, vm);
   }
 
   /// Book (or Try again). The screen then shows "Finding a tour driver…" and waits.

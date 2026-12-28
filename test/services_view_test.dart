@@ -221,7 +221,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('About Our Services'), findsOneWidget);
-    for (final service in ServiceOption.values) {
+    for (final service in ServiceOption.tiles(tourEnabled: false)) {
       final heading = find.text('${service.label}: ${service.subtitle}');
       final spans = (tester.widget<Text>(heading).textSpan! as TextSpan)
           .children!

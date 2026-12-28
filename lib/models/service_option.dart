@@ -6,6 +6,7 @@ enum ServiceOption {
   express(Icons.electric_rickshaw_outlined, 'Express', 'Exclusive Ride'),
   errands(Icons.inventory_2_outlined, 'Errand', 'Pick & Drop'),
   eatOut(Icons.restaurant_outlined, 'Eat Out', 'Ride & Dine'),
+  tour(Icons.explore_outlined, 'Tour', 'City Tour'),
   explore(Icons.explore_outlined, 'Explore', 'Stay Tuned');
 
   const ServiceOption(this.icon, this.label, this.subtitle);
@@ -14,7 +15,14 @@ enum ServiceOption {
   final String label;
   final String subtitle;
 
-  bool get canBook => this != explore;
+  /// Booked on the map screen. Tour has its own screens.
+  bool get canBook => this != explore && this != tour;
+
+  /// The More Services tiles: Tour takes Explore's place while it is switched on.
+  static List<ServiceOption> tiles({required bool tourEnabled}) => [
+        for (final service in values)
+          if (service != (tourEnabled ? explore : tour)) service,
+      ];
 
   ServiceOption forDropoff(Address? dropoff) {
     if (this != express && this != eatOut) return this;
@@ -25,6 +33,7 @@ enum ServiceOption {
   }
 
   static ServiceOption fromOrder(Order order) {
+    if (isTourOrder(order)) return tour;
     // Errands can also be delivered to a partner restaurant.
     if (order.hasLuggage == true ||
         order.hasLuggageFee ||
@@ -53,13 +62,3 @@ enum ServiceOption {
 /// A tour booking (`trip_details.booking_service` is "tour", or it carries its tour).
 bool isTourOrder(Order order) =>
     order.taxiOrder?.tripDetails?.bookingService == 'tour' || order.taxiOrder?.tourOrder != null;
-
-/// The service a booking was, as the home page names them: Tour, Errand, Eat Out or Tricycle.
-String bookingServiceLabel(Order order) {
-  if (isTourOrder(order)) return 'Tour';
-  return switch (ServiceOption.fromOrder(order)) {
-    ServiceOption.errands => 'Errand',
-    ServiceOption.eatOut => 'Eat Out',
-    _ => 'Tricycle',
-  };
-}

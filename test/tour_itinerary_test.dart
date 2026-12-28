@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart' show GetMaterialApp;
 import 'package:pwa/models/address.model.dart';
 import 'package:pwa/models/coordinates.model.dart';
 import 'package:pwa/models/order.model.dart';
@@ -341,7 +342,7 @@ void main() {
       final request = _FakeTourRequest(legMinutes: legMinutes);
       final vm = _vm(request, booking: booking);
       lastVm = vm;
-      await tester.pumpWidget(MaterialApp(
+      await tester.pumpWidget(GetMaterialApp(
         home: TourItineraryView(spots: [_spot(1), _spot(2)], onBooked: onBooked, viewModel: vm),
       ));
       await tester.pumpAndSettle();
@@ -393,11 +394,55 @@ void main() {
       expect(find.text('Saved 15 min of travel.'), findsOneWidget);
     });
 
+    Future<void> tapBook(WidgetTester tester) async {
+      await tester.tap(find.text('Book tour'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+
+    /// Book with the drop-off at the pickup, and say yes to the question.
+    Future<void> bookAtPickup(WidgetTester tester) async {
+      await tapBook(tester);
+      await tester.tap(find.text('Yes, book'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+
+    testWidgets('Book asks before ending the tour at the pickup; closing it books nothing', (tester) async {
+      final request = await pump(tester);
+      await tapBook(tester);
+      expect(find.text('Same as your pickup?'), findsOneWidget);
+      expect(find.textContaining('will end where it starts: Rizal Ave.'), findsOneWidget);
+      expect(find.text('Change'), findsOneWidget);
+      expect(request.booked, isNull);
+
+      await tester.tapAt(const Offset(10, 10)); // outside the dialog
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Same as your pickup?'), findsNothing);
+      expect(request.booked, isNull);
+      expect(tester.takeException(), isNull);
+
+      await bookAtPickup(tester);
+      expect(request.booked, isNotNull);
+      expect(request.booked!.dropoff, isNull);
+      await stop(tester);
+    });
+
+    testWidgets('Book with another drop-off does not ask', (tester) async {
+      final request = await pump(tester);
+      await lastVm.setDropoff(Address(coordinates: Coordinates(9.74, 118.75), addressLine: 'Hotel Centro'));
+      await tester.pump();
+      await tapBook(tester);
+      expect(find.text('Same as your pickup?'), findsNothing);
+      expect(request.booked?.dropoff?.addressLine, 'Hotel Centro');
+      await stop(tester);
+    });
+
     testWidgets('a failed booking shows the server message', (tester) async {
       final request = await pump(tester)
         ..failBookWith = 'You already have an ongoing booking.';
-      await tester.tap(find.text('Book tour'));
-      await tester.pump();
+      await bookAtPickup(tester);
       expect(find.text('You already have an ongoing booking.'), findsOneWidget);
       expect(request.booked, isNull);
     });
@@ -407,8 +452,7 @@ void main() {
       var opened = 0;
       await pump(tester, booking: booking, onBooked: () => opened++);
 
-      await tester.tap(find.text('Book tour'));
-      await tester.pump();
+      await bookAtPickup(tester);
       expect(find.byType(TourSearchingBar), findsOneWidget);
       expect(find.text('Finding a tour driver…'), findsOneWidget);
       expect(find.text('Book tour'), findsNothing);
@@ -429,8 +473,7 @@ void main() {
     testWidgets('no driver shows Try again and Change spots; Cancel goes back to Book', (tester) async {
       final booking = _FakeBooking()..current = _order('pending');
       final request = await pump(tester, booking: booking);
-      await tester.tap(find.text('Book tour'));
-      await tester.pump();
+      await bookAtPickup(tester);
 
       await tester.tap(find.text('Cancel booking'));
       await tester.pump();
@@ -439,8 +482,7 @@ void main() {
       expect(find.text('Book tour'), findsOneWidget);
       await tester.pump(const Duration(seconds: 4)); // let the snackbar go
 
-      await tester.tap(find.text('Book tour'));
-      await tester.pump();
+      await bookAtPickup(tester);
       booking.current = null;
       booking.changes.add(null);
       await tester.pump();

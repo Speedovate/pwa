@@ -123,14 +123,44 @@ void main() {
     });
   });
 
-  testWidgets('More Services is unchanged (no Tour tile) even while Tour is on', (tester) async {
-    await tester.binding.setSurfaceSize(const Size(400, 800));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
+  for (final (settings, shown, hidden) in [
+    (null, 'Explore', 'Tour'),
+    ({'tour_enabled': false}, 'Explore', 'Tour'),
+    ({'tour_enabled': true}, 'Tour', 'Explore'),
+  ]) {
+    testWidgets('More Services with $settings shows $shown, not $hidden', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(360, 780));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      AppStrings.homeSettingsObject = settings;
+      await tester.pumpWidget(const GetMaterialApp(home: ServicesView()));
+      await tester.pumpAndSettle();
+      for (final label in ['Express', 'Errand', 'Eat Out', shown]) {
+        expect(find.text(label), findsOneWidget);
+      }
+      expect(find.text(hidden), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('tapping Tour closes More Services with Tour picked; the map never books it', (tester) async {
     AppStrings.homeSettingsObject = {'tour_enabled': true};
-    await tester.pumpWidget(const GetMaterialApp(home: ServicesView()));
+    ServicesSelection? selection;
+    await tester.pumpWidget(GetMaterialApp(
+      home: Builder(
+        builder: (context) => TextButton(
+          onPressed: () async => selection = await Navigator.of(context).push<ServicesSelection>(
+            MaterialPageRoute(builder: (_) => const ServicesView()),
+          ),
+          child: const Text('open'),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
-    expect(find.text('Explore'), findsOneWidget);
-    expect(find.text('Tour'), findsNothing);
+    await tester.tap(find.text('Tour'));
+    await tester.pumpAndSettle();
+    expect(selection, (service: ServiceOption.tour, dropoff: null));
+    expect(ServiceOption.tour.canBook, isFalse);
   });
 
   testWidgets('spot list: closed spot greyed out without Add; picking shows the bar', (tester) async {
