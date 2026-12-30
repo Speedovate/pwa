@@ -1,6 +1,7 @@
 import "dart:convert";
 import "package:pwa/utils/data.dart";
 import "package:pwa/utils/functions.dart";
+import "package:pwa/models/tour_trip.model.dart";
 import "package:pwa/models/trip_details.model.dart";
 import "package:pwa/models/vehicle_type.model.dart";
 import 'package:pwa/utils/map_types.dart' as gmaps;
@@ -39,6 +40,9 @@ class TaxiOrder {
   VehicleType? vehicleType;
   TripDetails? tripDetails;
 
+  /// Tour only (`tour_order`); null for every other booking.
+  TourTrip? tourOrder;
+
   TaxiOrder({
     this.id,
     this.orderId,
@@ -68,6 +72,7 @@ class TaxiOrder {
     this.updatedAt,
     this.tripDetails,
     this.vehicleType,
+    this.tourOrder,
   });
 
   factory TaxiOrder.fromJson(Map<String, dynamic>? json) {
@@ -120,6 +125,7 @@ class TaxiOrder {
         vehicleType: json?["vehicle_type"] == null
             ? null
             : VehicleType.fromJson(json?["vehicle_type"]),
+        tourOrder: TourTrip.fromJson(json?["tour_order"]),
       );
     } catch (e) {
       if (showParseText) {
@@ -157,6 +163,7 @@ class TaxiOrder {
         "updated_at": updatedAt?.toIso8601String(),
         "trip_details": tripDetails?.toJson(),
         "vehicle_type": vehicleType?.toJson(),
+        if (tourOrder != null) "tour_order": tourOrder!.toJson(),
       };
 
   gmaps.LatLng get pickupLatLng => gmaps.LatLng(

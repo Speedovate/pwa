@@ -10,6 +10,8 @@ import 'package:pinch_zoom/pinch_zoom.dart';
 import 'package:pwa/views/chat.view.dart';
 import 'package:pwa/models/order.model.dart';
 import 'package:pwa/models/service_option.dart';
+import 'package:pwa/models/tour_trip.model.dart';
+import 'package:pwa/widgets/tour/tour_trip_row.widget.dart';
 import 'package:pwa/models/address.model.dart';
 import 'package:pwa/utils/map_layers.dart';
 import 'package:pwa/utils/map_types.dart' as gmaps;
@@ -173,6 +175,19 @@ class _DetailsViewState extends State<DetailsView> {
         width: 40,
         height: 40,
       ),
+      for (final stop in taxiOrder.tourOrder?.stops ?? const <TourTripStop>[])
+        if (stop.latLng != null)
+          MapMarkerData(
+            id: "tourStop_${stop.id}",
+            position: stop.latLng!,
+            imageUrl: "",
+            width: 28,
+            height: 28,
+            zIndex: 2,
+            flat: false,
+            label: "${stop.sequence}",
+            labelColor: stop.isDone ? TourTripRow.green : TourTripRow.navy,
+          ),
     ];
   }
 
@@ -186,6 +201,8 @@ class _DetailsViewState extends State<DetailsView> {
       taxiOrder.pickupLatLng,
       taxiOrder.dropoffLatLng,
       if (_shouldShowDriverMapMarker) taxiOrder.driverAcceptLatLng,
+      for (final stop in taxiOrder.tourOrder?.stops ?? const <TourTripStop>[])
+        if (stop.latLng != null) stop.latLng!,
     ];
   }
 
@@ -618,7 +635,8 @@ class _DetailsViewState extends State<DetailsView> {
                         fareText: visibleTotalFare.toStringAsFixed(0),
                         reviewMode: AuthService.inReviewMode(),
                         map: _hasOrderMapCoordinates ? _buildOrderMap() : null,
-                        routeActions: _buildHistoryRouteActions(),
+                        // A tour can't be rebooked as a ride (it would go pickup → drop-off only).
+                        routeActions: isTourOrder(widget.order) ? null : _buildHistoryRouteActions(),
                       ),
                     ),
                     const SizedBox(height: 20),

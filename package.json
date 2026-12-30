@@ -5,6 +5,8 @@
   "scripts": {
     "sync-version": "node scripts/sync-pubspec-version.cjs",
     "version:set": "node scripts/sync-pubspec-version.cjs",
+    "dev:web": "flutter run -d chrome --dart-define=API_BASE_URL=https://todapal.com/api --web-browser-flag=--disable-web-security",
+    "dev:android": "flutter run --dart-define=API_BASE_URL=https://todapal.com/api",
     "kill:all": "node scripts/kill-all.cjs",
     "kill-all": "node scripts/kill-all.cjs",
     "release": "node scripts/release.cjs",

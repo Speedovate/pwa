@@ -81,6 +81,26 @@ class _GoogleMapWidgetState extends State<GoogleMapWidget> {
     return marker.id == 'pickupMarker' || marker.id == 'dropoffMarker';
   }
 
+  Widget _labelMarker(MapMarkerData marker) {
+    return Container(
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: marker.labelColor,
+        shape: BoxShape.circle,
+        border: Border.all(color: Colors.white, width: 2),
+      ),
+      child: Text(
+        marker.label!,
+        style: const TextStyle(
+          height: 1,
+          color: Colors.white,
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+
   Color _pinMarkerColor(MapMarkerData marker) {
     return marker.id == 'dropoffMarker' ? Colors.red : const Color(0xFF007BFF);
   }
@@ -168,7 +188,9 @@ class _GoogleMapWidgetState extends State<GoogleMapWidget> {
                     child: Center(
                       child: Transform.rotate(
                         angle: marker.rotationDegrees * math.pi / 180,
-                        child: _isPinMarker(marker)
+                        child: marker.label != null
+                            ? _labelMarker(marker)
+                            : _isPinMarker(marker)
                             ? Icon(
                                 Icons.location_on,
                                 color: _pinMarkerColor(marker),

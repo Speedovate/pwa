@@ -3,6 +3,9 @@ import 'package:pwa/services/booking_verification.dart';
 
 import 'package:pwa/services/booking_diagnostics.dart';
 import 'package:pwa/widgets/booking_driver_identity.dart';
+import 'package:pwa/models/tour_trip.model.dart';
+import 'package:pwa/views/tour/tour_spots.view.dart';
+import 'package:pwa/widgets/tour/tour_trip_panel.widget.dart';
 import 'package:pwa/widgets/booking_summary_card.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'dart:async';
@@ -68,6 +71,9 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
   static const double _currentUserTopHalfVisibleFractionWeb = 0.55;
   static const double _currentUserTopHalfVisibleFractionMobile = 0.60;
   static const Duration _homeMapDragUnlockDelay = Duration(seconds: 1);
+
+  /// Tour trips: the status bar and the timeline handle drag the stop list taller or shorter.
+  final _tourSheet = TourSheetController();
   ValueNotifier<int> itemsIndex = ValueNotifier(0);
   final _frames = BookingFrameTrace();
   final HomeViewModel homeViewModel = HomeViewModel();
@@ -365,6 +371,10 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
       return;
     }
     final (service: service, dropoff: branch) = selection;
+    if (service == ServiceOption.tour) {
+      await _openTour(vm);
+      return;
+    }
     if (branch == null) {
       _selectBookingService(vm, service);
       return;
@@ -392,6 +402,18 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
       dropoff: branch,
       animateMap: true,
     );
+  }
+
+  /// Tour has its own screens. They close back to this one, which then shows the booked tour.
+  Future<void> _openTour(HomeViewModel vm) async {
+    final loggedIn = AuthService.isLoggedIn();
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => loggedIn ? const TourSpotsView() : const LoginView(),
+      ),
+    );
+    if (!mounted || !loggedIn) return;
+    await vm.refreshAfterTour();
   }
 
   void _selectBookingService(HomeViewModel vm, ServiceOption? service,
@@ -689,6 +711,18 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
       ),
     );
   }
+
+  /// The tour of the ongoing booking while it is active; null for every other booking.
+  TourTrip? _ongoingTour(HomeViewModel vm) {
+    final order = vm.ongoingOrder;
+    if (order == null || order.status == "cancelled" || order.status == "delivered") {
+      return null;
+    }
+    return order.taxiOrder?.tourOrder;
+  }
+
+  bool _tourStarted(HomeViewModel vm) =>
+      _ongoingTour(vm) != null && vm.ongoingOrder?.status == "enroute";
 
   bool _hasAssignedDriver(
     HomeViewModel vm, {
@@ -2049,6 +2083,7 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
     _errandsNoteFocus.dispose();
     _keyboardInsetNotifier.dispose();
     itemsIndex.dispose();
+    _tourSheet.dispose();
     super.dispose();
   }
 
@@ -3377,7 +3412,16 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
                                                                     () => mounted && identical(vm.ongoingOrder, frameOrder),
                                                                   ),
                                                                   Expanded(
-                                                                    child:
+                                                                    // Tour: drag the bar to see more or fewer stops (Tour WP-10).
+                                                                    child: GestureDetector(
+                                                                      behavior: HitTestBehavior.opaque,
+                                                                      onVerticalDragUpdate: _ongoingTour(vm) == null
+                                                                          ? null
+                                                                          : (details) => _tourSheet.dragBy(details.delta.dy),
+                                                                      onVerticalDragEnd: _ongoingTour(vm) == null
+                                                                          ? null
+                                                                          : (details) => _tourSheet.settle(details.primaryVelocity ?? 0),
+                                                                      child:
                                                                         Container(
                                                                       decoration:
                                                                           BoxDecoration(
@@ -3417,7 +3461,8 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
                                                                                       } else if (vm.ongoingOrder?.status == "ready") {
                                                                                         return "Arrived at Pickup";
                                                                                       } else if (vm.ongoingOrder?.status == "enroute") {
-                                                                                        return "Going to Dropoff";
+                                                                                        final tour = _ongoingTour(vm);
+                                                                                        return tour != null ? tourTripStatus(tour) : "Going to Dropoff";
                                                                                       } else if (vm.ongoingOrder?.status == "delivered") {
                                                                                         return "Completed";
                                                                                       } else if (vm.ongoingOrder?.status == "cancelled") {
@@ -3439,6 +3484,7 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
                                                                           ),
                                                                         ],
                                                                       ),
+                                                                    ),
                                                                     ),
                                                                   ),
                                                                   vm.ongoingOrder!
@@ -4063,8 +4109,24 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
                                                                 ),
                                                               ],
                                                             ),
+                                                  // Tour: the timeline takes the place of the pickup and drop-off rows (Tour WP-10).
+                                                  if (_ongoingTour(vm) != null)
+                                                    Padding(
+                                                      padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+                                                      child: ConstrainedBox(
+                                                        constraints: const BoxConstraints(maxWidth: 800),
+                                                        child: TourTripPanel(
+                                                          trip: _ongoingTour(vm)!,
+                                                          started: vm.ongoingOrder?.status == "enroute",
+                                                          pickupAddress: vm.ongoingOrder?.taxiOrder?.pickupAddress,
+                                                          dropoffAddress: vm.ongoingOrder?.taxiOrder?.dropoffAddress,
+                                                          controller: _tourSheet,
+                                                        ),
+                                                      ),
+                                                    ),
                                                   if (showErrandsNote)
                                                     _buildErrandsNote(vm, activeNote: activeNote),
+                                                  if (_ongoingTour(vm) == null)
                                                   Padding(
                                                     padding: const EdgeInsets
                                                         .symmetric(
@@ -4258,6 +4320,7 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
                                                       ),
                                                     ),
                                                   ),
+                                                  if (_ongoingTour(vm) == null)
                                                   Padding(
                                                     padding: const EdgeInsets
                                                         .symmetric(
@@ -4414,6 +4477,7 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
                                                       ),
                                                       child: Row(
                                                         children: [
+                                                          if (!_tourStarted(vm))
                                                           SizedBox(
                                                             width:
                                                                 bookingCardSize,
@@ -4501,6 +4565,7 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
                                                               ),
                                                             ),
                                                           ),
+                                                          if (!_tourStarted(vm))
                                                           const SizedBox(
                                                               width: 15),
                                                           Expanded(

@@ -71,6 +71,9 @@ class _GoogleMapWidgetState extends State<GoogleMapWidget> {
   }
 
   String _iconCacheKey(MapMarkerData marker) {
+    if (marker.label != null) {
+      return '__label_${marker.label}_${marker.labelColor.toARGB32()}__';
+    }
     switch (marker.id) {
       case 'pickupMarker':
         return _pickupMarkerAssetKey;
@@ -95,6 +98,7 @@ class _GoogleMapWidgetState extends State<GoogleMapWidget> {
             color: Colors.red,
             size: marker.width,
           ),
+        _ when marker.label != null => await _createLabelMarkerDescriptor(marker),
         _ => await _loadNetworkMarkerDescriptor(marker),
       };
       _markerIconCache[iconKey] = descriptor;
@@ -135,6 +139,42 @@ class _GoogleMapWidgetState extends State<GoogleMapWidget> {
     final byteData =
         await frame.image.toByteData(format: ui.ImageByteFormat.png);
     return byteData!.buffer.asUint8List();
+  }
+
+  /// A white-ringed circle with the marker's label.
+  Future<gmaps.BitmapDescriptor> _createLabelMarkerDescriptor(
+    MapMarkerData marker,
+  ) async {
+    final size = marker.width * 3; // drawn at 3x
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    final center = Offset(size / 2, size / 2);
+    canvas.drawCircle(center, size / 2, Paint()..color = Colors.white);
+    canvas.drawCircle(
+      center,
+      size / 2 - size / 12,
+      Paint()..color = marker.labelColor,
+    );
+    final text = TextPainter(
+      text: TextSpan(
+        text: marker.label,
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: size * 0.43,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    text.paint(canvas, center - Offset(text.width / 2, text.height / 2));
+    final image =
+        await recorder.endRecording().toImage(size.ceil(), size.ceil());
+    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+    return gmaps.BitmapDescriptor.bytes(
+      bytes!.buffer.asUint8List(),
+      width: marker.width,
+      height: marker.height,
+    );
   }
 
   Future<gmaps.BitmapDescriptor> _createPinMarkerDescriptor({

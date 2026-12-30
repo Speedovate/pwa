@@ -228,10 +228,12 @@ void main() {
       expect(pill.style?.fontSize, 13);
       expect(pill.style?.fontWeight, FontWeight.normal);
       expect(find.textContaining('Via '), findsNothing);
+      // The service is its own pill next to the booking number, apart from the status.
+      expect(find.text(label), findsOneWidget);
       expect(tester.widget<Text>(find.text(label)).style?.color,
-          const Color(0xFF030744));
-      expect(tester.getTopLeft(find.text(label)).dy,
-          greaterThan(tester.getBottomLeft(find.text('231')).dy));
+          const Color(0xFF0062CC));
+      expect(tester.getCenter(find.text(label)).dy,
+          closeTo(tester.getCenter(find.text('231')).dy, 1));
       double pillHeight(String text) => tester
           .getSize(find
               .ancestor(
@@ -241,6 +243,7 @@ void main() {
               .first)
           .height;
       expect(pillHeight('231'), pillHeight('Failed'));
+      expect(pillHeight(label), pillHeight('231'));
       expect(find.text('Failed'), findsOneWidget);
       await tester.pumpWidget(MaterialApp(
         home: DetailsView(order: order, hvm: home),

@@ -1,6 +1,7 @@
 // ignore_for_file: avoid_web_libraries_in_flutter, deprecated_member_use
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:html' as html;
 import 'dart:js_interop';
 import 'dart:ui_web' as ui;
@@ -267,7 +268,26 @@ class _GoogleMapWidgetState extends State<GoogleMapWidget> {
     ).toString();
   }
 
+  String _labelMarkerSvgUrl(MapMarkerData marker) {
+    final label = const HtmlEscape().convert(marker.label!);
+    final svg = '''
+<svg xmlns="http://www.w3.org/2000/svg" width="84" height="84" viewBox="0 0 84 84">
+  <circle cx="42" cy="42" r="42" fill="white"/>
+  <circle cx="42" cy="42" r="35" fill="${_colorToGoogleHex(marker.labelColor)}"/>
+  <text x="42" y="55" text-anchor="middle" font-family="sans-serif" font-size="36" font-weight="700" fill="white">$label</text>
+</svg>
+''';
+    return Uri.dataFromString(
+      svg,
+      mimeType: 'image/svg+xml',
+      encoding: utf8,
+    ).toString();
+  }
+
   String _markerIconUrl(MapMarkerData marker) {
+    if (marker.label != null) {
+      return _labelMarkerSvgUrl(marker);
+    }
     if (_isPinMarker(marker)) {
       return _pinMarkerSvgUrl(marker);
     }
@@ -294,6 +314,10 @@ class _GoogleMapWidgetState extends State<GoogleMapWidget> {
       final nextIcon = gmaps.Icon(
         url: _markerIconUrl(marker),
         scaledSize: gmaps.Size(marker.width, marker.height),
+        // Centred on the spot; other icons keep Google's default (bottom centre).
+        anchor: marker.label == null
+            ? null
+            : gmaps.Point(marker.width / 2, marker.height / 2),
       );
       final renderedMarker = _renderedMarkers[marker.id];
       if (renderedMarker == null) {

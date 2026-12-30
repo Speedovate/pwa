@@ -176,6 +176,9 @@ class HomeViewModel extends GMapViewModel {
   Coupon? providerStaffCoupon;
   String? dvrMessage;
   String? lastStatus;
+
+  /// Tour: what the route line on the map was drawn for (see [_tourRouteKey]).
+  String? _drawnTourRouteKey;
   String cancelRequestStatus = "";
   Order? ongoingOrder;
   @override
@@ -1050,6 +1053,22 @@ class HomeViewModel extends GMapViewModel {
     return driverId.isNotEmpty && driverId.toLowerCase() != "null";
   }
 
+  /// Tour, trip started: the stop the driver is heading to, or the drop-off after the last
+  /// one. Null for every other booking.
+  gmaps.LatLng? get _tourHeadingTo {
+    final trip = ongoingOrder?.taxiOrder;
+    if (trip == null || ongoingOrder?.status != "enroute") return null;
+    return trip.tourOrder?.headingTo(trip.dropoffLatLng);
+  }
+
+  /// Changes when the driver heads to the next place (or their position becomes known), so the
+  /// route is drawn again only then, not on every refresh. Null for every other booking.
+  String? get _tourRouteKey {
+    if (_tourHeadingTo == null) return null;
+    final stopId = ongoingOrder?.taxiOrder?.tourOrder?.currentStop?.id;
+    return "${ongoingOrder?.id}|${stopId ?? 'dropoff'}|${_assignedDriverLatLngOrNull != null}";
+  }
+
   gmaps.LatLng? get _assignedDriverLatLngOrNull {
     if (!_hasAssignedOngoingDriver) {
       return null;
@@ -1392,6 +1411,28 @@ class HomeViewModel extends GMapViewModel {
     }
   }
 
+  /// Back from the Tour screens: show the booked tour, if any, and the Load it was paid with.
+  Future<void> refreshAfterTour() async {
+    await Future.wait([
+      ensureInitialOngoingOrderLoaded(forceRefresh: true),
+      LoadViewModel().getLoadBalance(),
+    ]);
+  }
+
+  /// Fresh home settings at start, so switching Tour on or off in admin shows without
+  /// waiting for the next settings sync. On failure the saved settings stay.
+  Future<void> refreshHomeSettings() async {
+    try {
+      final response = await settingsRequest.homeSettingsRequest();
+      if (!response.allGood) throw 'status ${response.code}';
+      await AppStrings.saveHomeSettingsToStorage(jsonEncode(response.body));
+      await AppStrings.getHomeSettingsFromStorage();
+      if (!disposed) notifyListeners();
+    } catch (e) {
+      debugPrint('HOME_SETTINGS_ERR ${e is String ? e : e.runtimeType}');
+    }
+  }
+
   initialise() async {
     _activeHome = this;
     if (!_homeReady) {
@@ -1399,6 +1440,7 @@ class HomeViewModel extends GMapViewModel {
       _homeReady = true;
     }
     notifyListeners();
+    unawaited(refreshHomeSettings());
     if (AuthService.isLoggedIn()) {
       if (ongoingOrder == null) {
         ensureInitialOngoingOrderLoaded();
@@ -1468,6 +1510,9 @@ class HomeViewModel extends GMapViewModel {
         driverLatLng != null) {
       points.add(driverLatLng);
       points.add(pickupLatLng);
+    } else if (status == "enroute" && _tourHeadingTo != null) {
+      points.add(driverLatLng ?? pickupLatLng);
+      points.add(_tourHeadingTo!);
     } else if (status == "enroute" && dropoffLatLng != null) {
       points.add(pickupLatLng);
       points.add(dropoffLatLng);
@@ -4142,15 +4187,31 @@ class HomeViewModel extends GMapViewModel {
             }
             break;
           case "enroute":
-            if (forceRedraw || lastStatus != ongoingOrder?.status) {
+            if (forceRedraw ||
+                lastStatus != ongoingOrder?.status ||
+                _drawnTourRouteKey != _tourRouteKey) {
               lastStatus = ongoingOrder?.status;
+              _drawnTourRouteKey = _tourRouteKey;
               notifyListeners();
+              final tourHeadingTo = _tourHeadingTo;
+              final driverLatLng = _assignedDriverLatLngOrNull;
+              if (tourHeadingTo != null && driverLatLng != null) {
+                await drawPickPolyLines(
+                  "driver-tour-stop",
+                  tourHeadingTo,
+                  driverLatLng,
+                  toDropoffPin: true,
+                );
+                _centerOngoingOrderForStatusChange();
+                break;
+              }
               await drawDropPolyLines(
                 "pickup-dropoff",
                 ongoingOrder?.taxiOrder?.pickupLatLng ?? pickupAddress!.latLng,
-                ongoingOrder?.taxiOrder?.dropoffLatLng ??
+                tourHeadingTo ??
+                    ongoingOrder?.taxiOrder?.dropoffLatLng ??
                     dropoffAddress!.latLng,
-                _assignedDriverLatLngOrNull,
+                driverLatLng,
               );
               _centerOngoingOrderForStatusChange();
             }

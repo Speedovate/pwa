@@ -9,6 +9,7 @@ import 'package:pwa/models/address.model.dart';
 import 'package:pwa/models/banner.dart' as promo;
 import 'package:pwa/models/coordinates.model.dart';
 import 'package:pwa/models/service_option.dart';
+import 'package:pwa/models/tour_spot.model.dart' show tourEnabled;
 import 'package:pwa/services/alert.service.dart';
 import 'package:pwa/services/auth.service.dart';
 import 'package:pwa/utils/functions.dart' show buildFacebookSupportDialog;
@@ -206,23 +207,19 @@ class _ServicesHelpContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const services = [
-      (
-        ServiceOption.express,
+    const descriptions = {
+      ServiceOption.express:
         'Book an entire tricycle for up to 4 passengers and enjoy a direct '
             'ride to your destination.',
-      ),
-      (
-        ServiceOption.errands,
+      ServiceOption.errands:
         'Send a parcel, pick up an item, or run an everyday errand.',
-      ),
-      (
-        ServiceOption.eatOut,
+      ServiceOption.eatOut:
         'Discover our partner eateries, book a ride, and contact them for '
             'advance orders.',
-      ),
-      (ServiceOption.explore, _exploreMessage),
-    ];
+      ServiceOption.tour:
+        'Pick the spots you want to see and tour them with your own driver.',
+      ServiceOption.explore: _exploreMessage,
+    };
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 420),
@@ -244,7 +241,8 @@ class _ServicesHelpContent extends StatelessWidget {
                     textAlign: TextAlign.center,
                     style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
                   ),
-                  for (final (service, description) in services) ...[
+                  for (final service
+                      in ServiceOption.tiles(tourEnabled: tourEnabled())) ...[
                     const SizedBox(height: 16),
                     Text.rich(
                       TextSpan(
@@ -261,7 +259,7 @@ class _ServicesHelpContent extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 6),
-                    Text(description),
+                    Text(descriptions[service]!),
                   ],
                   const SizedBox(height: 20),
                   ActionButton(
@@ -341,7 +339,9 @@ class _ServiceGrid extends StatelessWidget {
 
   VoidCallback? _tapAction(BuildContext context, ServiceOption service) {
     return switch (service) {
-      ServiceOption.express || ServiceOption.errands => () =>
+      ServiceOption.express ||
+      ServiceOption.errands ||
+      ServiceOption.tour => () =>
           Navigator.of(context)
               .pop<ServicesSelection>((service: service, dropoff: null)),
       ServiceOption.eatOut => () => _openPartnerDropoff(
@@ -357,9 +357,10 @@ class _ServiceGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final services = ServiceOption.tiles(tourEnabled: tourEnabled());
     // Give standard portrait viewports four columns between ratios 0.4 and 0.6.
     final columns = (2 + viewportAspectRatio * 5)
-        .clamp(3, ServiceOption.values.length)
+        .clamp(3, services.length)
         .floor();
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -371,7 +372,7 @@ class _ServiceGrid extends StatelessWidget {
           spacing: spacing,
           runSpacing: spacing,
           children: [
-            for (final service in ServiceOption.values)
+            for (final service in services)
               SizedBox.square(
                 dimension: tileSize,
                 child: _ServiceTile(

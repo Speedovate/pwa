@@ -871,21 +871,25 @@ class GMapViewModel extends BaseViewModel {
     }
   }
 
+  /// Driver → pickup. With [toDropoffPin] (Tour), driver → the place they're heading to,
+  /// shown with the drop-off pin.
   drawPickPolyLines(
       String purpose, gmaps.LatLng pickupLatLng, gmaps.LatLng driverLatLng,
-      {bool animatePolyline = false}) async {
+      {bool animatePolyline = false, bool toDropoffPin = false}) async {
     if (_map == null) {
       return;
     }
     final routeDrawGeneration = ++_routeDrawGeneration;
     markers = [
-      const MapMarkerData(
-        id: "pickupMarker",
-        position: gmaps.LatLng(0, 0),
-        imageUrl: 'https://assets.ppc-toda.com/pickup.png',
+      MapMarkerData(
+        id: toDropoffPin ? "dropoffMarker" : "pickupMarker",
+        position: pickupLatLng,
+        imageUrl: toDropoffPin
+            ? 'https://assets.ppc-toda.com/dropoff.png'
+            : 'https://assets.ppc-toda.com/pickup.png',
         width: 50,
         height: 50,
-      ).copyWith(position: pickupLatLng),
+      ),
       const MapMarkerData(
         id: "driverMarker",
         position: gmaps.LatLng(0, 0),

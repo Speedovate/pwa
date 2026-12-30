@@ -5,6 +5,22 @@
     "version": "0.2.0",
     "configurations": [
         {
+            "name": "pt_client - Dev server, Chrome (todapal.com)",
+            "request": "launch",
+            "type": "dart",
+            "deviceId": "chrome",
+            "args": [
+                "--dart-define=API_BASE_URL=https://todapal.com/api",
+                "--web-browser-flag=--disable-web-security"
+            ]
+        },
+        {
+            "name": "pt_client - Dev server, phone (todapal.com)",
+            "request": "launch",
+            "type": "dart",
+            "args": ["--dart-define=API_BASE_URL=https://todapal.com/api"]
+        },
+        {
             "name": "pt_client",
             "request": "launch",
             "type": "dart"
