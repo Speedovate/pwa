@@ -1,3 +1,5 @@
+import 'package:pwa/utils/map_types.dart' as gmaps;
+
 /// A booked tour during the trip: `taxi_order.tour_order` from `GET /taxi/current/order`
 /// (null for every booking that isn't a tour). Hours and price were copied at booking;
 /// the clock starts at pickup. The driver marks each stop arrived, then done.
@@ -36,6 +38,13 @@ class TourTrip {
     return null;
   }
 
+  /// Where the driver is taking the customer now: the current stop, or [dropoff] after the
+  /// last one. Null when the server sent no position for the stop.
+  gmaps.LatLng? headingTo(gmaps.LatLng dropoff) {
+    final current = currentStop;
+    return current == null ? dropoff : current.latLng;
+  }
+
   int get doneCount => stops.where((stop) => stop.isDone).length;
 
   static TourTrip? fromJson(dynamic json) {
@@ -72,6 +81,8 @@ class TourTripStop {
     required this.id,
     required this.sequence,
     required this.name,
+    this.latitude,
+    this.longitude,
     this.legKm = 0,
     this.legMinutes = 0,
     this.status = 'pending',
@@ -82,6 +93,8 @@ class TourTripStop {
   final int id;
   final int sequence;
   final String name;
+  final double? latitude;
+  final double? longitude;
   final double legKm;
   final int legMinutes;
 
@@ -90,6 +103,12 @@ class TourTripStop {
   final DateTime? arrivedAt;
   final DateTime? leftAt;
 
+  gmaps.LatLng? get latLng {
+    final lat = latitude, lng = longitude;
+    if (lat == null || lng == null || (lat == 0 && lng == 0)) return null;
+    return gmaps.LatLng(lat, lng);
+  }
+
   bool get isArrived => status == 'arrived';
   bool get isDone => status == 'done';
 
@@ -97,6 +116,8 @@ class TourTripStop {
         id: int.tryParse('${json['id']}') ?? 0,
         sequence: int.tryParse('${json['sequence']}') ?? 0,
         name: json['name']?.toString() ?? '',
+        latitude: double.tryParse('${json['latitude']}'),
+        longitude: double.tryParse('${json['longitude']}'),
         legKm: double.tryParse('${json['leg_km']}') ?? 0,
         legMinutes: int.tryParse('${json['leg_eta_minutes']}') ?? 0,
         status: json['status']?.toString() ?? 'pending',
@@ -108,6 +129,8 @@ class TourTripStop {
         'id': id,
         'sequence': sequence,
         'name': name,
+        'latitude': latitude,
+        'longitude': longitude,
         'leg_km': legKm,
         'leg_eta_minutes': legMinutes,
         'status': status,

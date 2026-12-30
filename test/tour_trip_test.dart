@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pwa/models/taxi_order.model.dart';
 import 'package:pwa/models/tour_trip.model.dart';
+import 'package:pwa/utils/map_types.dart' as gmaps;
 import 'package:pwa/widgets/tour/tour_trip_header.widget.dart';
 import 'package:pwa/widgets/tour/tour_trip_panel.widget.dart';
 
@@ -18,6 +19,8 @@ Map<String, dynamic> _tourJson({List<String> statuses = const ['pending', 'pendi
             'id': 100 + i,
             'sequence': i + 1,
             'name': 'Stop ${i + 1}',
+            'latitude': 9.7 + i,
+            'longitude': '118.${i + 1}',
             'leg_km': '12.50',
             'leg_eta_minutes': 25,
             'status': statuses[i],
@@ -52,6 +55,18 @@ void main() {
       expect(tourTripStatus(_trip(statuses: ['arrived', 'pending'])), 'At Stop 1');
       expect(tourTripStatus(_trip(statuses: ['done', 'pending'])), 'Going to Stop 2');
       expect(tourTripStatus(_trip(statuses: ['done', 'done'])), 'Going to Drop-off');
+    });
+
+    test('directions go to the current stop, then the next one, then the drop-off', () {
+      const dropoff = gmaps.LatLng(1, 2);
+      double? lat(List<String> statuses) => _trip(statuses: statuses).headingTo(dropoff)?.lat;
+      expect(lat(['pending', 'pending']), 9.7);
+      expect(lat(['arrived', 'pending']), 9.7);
+      expect(lat(['done', 'pending']), 10.7);
+      expect(lat(['done', 'done']), 1);
+      // Kept when the order is saved and read again; no position = no tour directions.
+      expect(TourTrip.fromJson(_trip().toJson())?.headingTo(dropoff)?.lng, 118.1);
+      expect(TourTrip(stops: [TourTripStop(id: 1, sequence: 1, name: 'A')]).headingTo(dropoff), isNull);
     });
 
     test('a taxi order without a tour is unchanged; with one it keeps it through toJson', () {

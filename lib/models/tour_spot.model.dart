@@ -1,8 +1,14 @@
 import 'package:pwa/constants/strings.dart';
+import 'package:pwa/services/auth.service.dart';
 import 'package:pwa/utils/functions.dart';
 
-/// Tour is shown only when the server's home settings say so (missing = off).
-bool tourEnabled() => isBool(AppStrings.homeSettingsObject?['tour_enabled']);
+/// Tour is shown only when the server's home settings say so (missing = off). Partner
+/// accounts also need "Partners can book tours" in Tour Settings.
+bool tourEnabled() {
+  final settings = AppStrings.homeSettingsObject;
+  return isBool(settings?['tour_enabled']) &&
+      (!isBool(AuthService.currentUser?.isProvider) || isBool(settings?['tour_partner_enabled']));
+}
 
 /// How many spots a customer can pick; the admin sets it (default 8).
 int tourMaxSpots() {

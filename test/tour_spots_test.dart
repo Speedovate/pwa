@@ -3,7 +3,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:pwa/constants/strings.dart';
 import 'package:pwa/models/tour_spot.model.dart';
+import 'package:pwa/models/user.model.dart';
 import 'package:pwa/requests/tour.request.dart';
+import 'package:pwa/services/auth.service.dart';
 import 'package:pwa/view_models/tour.vm.dart';
 import 'package:pwa/views/services.view.dart';
 import 'package:pwa/views/tour/tour_itinerary.view.dart';
@@ -141,6 +143,17 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  test('a partner sees Tour only when partners can book tours', () {
+    addTearDown(() => AuthService.currentUser = null);
+    AuthService.currentUser = User(id: 1, isProvider: true);
+    AppStrings.homeSettingsObject = {'tour_enabled': true};
+    expect(tourEnabled(), isFalse);
+    AppStrings.homeSettingsObject = {'tour_enabled': true, 'tour_partner_enabled': true};
+    expect(tourEnabled(), isTrue);
+    AppStrings.homeSettingsObject = {'tour_enabled': false, 'tour_partner_enabled': true};
+    expect(tourEnabled(), isFalse);
+  });
 
   testWidgets('tapping Tour closes More Services with Tour picked; the map never books it', (tester) async {
     AppStrings.homeSettingsObject = {'tour_enabled': true};

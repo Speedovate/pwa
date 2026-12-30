@@ -123,7 +123,7 @@ class TourItineraryViewModel extends BaseViewModel {
     try {
       final next = await request.route(pickup!, List.of(order), dropoff: dropoff);
       if (ticket != _routeRequest) return; // A newer order was asked for meanwhile.
-      route = next;
+      _setRoute(next);
     } catch (e) {
       if (ticket != _routeRequest) return;
       loadError = e.toString();
@@ -157,7 +157,7 @@ class TourItineraryViewModel extends BaseViewModel {
     try {
       final next = await request.bestOrder(pickup!, List.of(order), dropoff: dropoff);
       if (ticket != _routeRequest) return null;
-      route = next;
+      _setRoute(next);
       order = next.spotIds;
       saved = next.savedMinutes ?? 0;
     } catch (e) {
@@ -178,8 +178,20 @@ class TourItineraryViewModel extends BaseViewModel {
     await loadRoute();
   }
 
+  /// A partner can only pay the way PPC TODA set for them.
+  int? get partnerPaymentId => switch (route?.partnerPayment) {
+        'cash' => tourCashPaymentId,
+        'wallet' => tourLoadPaymentId,
+        _ => null,
+      };
+
+  void _setRoute(TourRoute next) {
+    route = next;
+    paymentId = partnerPaymentId ?? paymentId;
+  }
+
   void setPayment(int id) {
-    if (paymentId == id) return;
+    if (paymentId == id || partnerPaymentId != null) return;
     paymentId = id;
     notifyListeners();
   }

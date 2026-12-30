@@ -30,6 +30,9 @@ class _FakeTourRequest extends TourRequest {
   bool dropoffOutside = false;
   String? failBookWith;
 
+  /// Partner accounts: the server's `partner_payment`.
+  String? partnerPayment;
+
   /// When set, best order waits for it (to see the loading state).
   Completer<void>? holdBestOrder;
 
@@ -37,7 +40,8 @@ class _FakeTourRequest extends TourRequest {
   Future<TourRoute> route(Address pickup, List<int> spotIds, {Address? dropoff}) async {
     routeCalls.add(spotIds);
     routeDropoffs.add(dropoff);
-    return TourRoute.fromJson(_routeJson(spotIds, legMinutes, dropoff: dropoff, outside: dropoffOutside));
+    return TourRoute.fromJson(_routeJson(spotIds, legMinutes, dropoff: dropoff, outside: dropoffOutside)
+      ..['partner_payment'] = partnerPayment);
   }
 
   @override
@@ -181,6 +185,22 @@ void main() {
       expect(vm.bookingState, TourBookingState.searching);
       expect(vm.canBook, isFalse);
       vm.dispose();
+    });
+
+    test('a partner pays only the way set for them', () async {
+      for (final (mode, id, other) in [
+        ('wallet', tourLoadPaymentId, tourCashPaymentId),
+        ('cash', tourCashPaymentId, tourLoadPaymentId),
+      ]) {
+        final request = _FakeTourRequest()..partnerPayment = mode;
+        final vm = _vm(request);
+        await vm.init();
+        expect(vm.paymentId, id);
+        vm.setPayment(other);
+        await vm.book();
+        expect(request.booked?.paymentMethodId, id);
+        vm.dispose();
+      }
     });
 
     test('drop-off: back at the pickup by default; another place reloads the route and is booked', () async {

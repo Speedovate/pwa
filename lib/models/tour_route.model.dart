@@ -104,6 +104,7 @@ class TourRoute {
     required this.warnings,
     this.savedMinutes,
     this.dropoff,
+    this.partnerPayment,
   });
 
   final List<TourRouteStop> stops;
@@ -113,7 +114,7 @@ class TourRoute {
   final int timeLeftMinutes;
   final double packageHours;
 
-  /// What the customer pays (package + markup), from Tour Settings.
+  /// What everyone pays (package + shares), from Tour Settings.
   final double price;
   final List<TourWarning> warnings;
 
@@ -122,6 +123,9 @@ class TourRoute {
 
   /// The ride from the last spot to the drop-off (null from a server without drop-off).
   final TourRouteDropoff? dropoff;
+
+  /// Partner accounts: the only way they can pay, "cash" or "wallet". Null = the customer chooses.
+  final String? partnerPayment;
 
   /// The drop-off is outside the pickup's area: booking would be refused.
   TourWarning? get dropoffWarning {
@@ -162,6 +166,7 @@ class TourRoute {
       ],
       savedMinutes: best == null ? null : int.tryParse('${best['saved_minutes']}'),
       dropoff: TourRouteDropoff.fromJson(json['dropoff']),
+      partnerPayment: json['partner_payment']?.toString(),
     );
   }
 }

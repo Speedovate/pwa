@@ -563,17 +563,20 @@ class _BookBar extends StatelessWidget {
           children: [
             Row(
               children: [
-                _PaymentChoice(
-                  label: 'Cash',
-                  selected: vm.paymentId == tourCashPaymentId,
-                  onTap: () => vm.setPayment(tourCashPaymentId),
-                ),
-                const SizedBox(width: 8),
-                _PaymentChoice(
-                  label: 'TODA Load',
-                  selected: vm.paymentId == tourLoadPaymentId,
-                  onTap: () => vm.setPayment(tourLoadPaymentId),
-                ),
+                // Partners see only the one PPC TODA set for them.
+                if (vm.partnerPaymentId != tourLoadPaymentId)
+                  _PaymentChoice(
+                    label: 'Cash',
+                    selected: vm.paymentId == tourCashPaymentId,
+                    onTap: () => vm.setPayment(tourCashPaymentId),
+                  ),
+                if (vm.partnerPaymentId == null) const SizedBox(width: 8),
+                if (vm.partnerPaymentId != tourCashPaymentId)
+                  _PaymentChoice(
+                    label: 'TODA Load',
+                    selected: vm.paymentId == tourLoadPaymentId,
+                    onTap: () => vm.setPayment(tourLoadPaymentId),
+                  ),
               ],
             ),
             const SizedBox(height: 12),
