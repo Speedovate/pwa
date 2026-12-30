@@ -5,6 +5,7 @@ import 'package:pwa/models/service_option.dart';
 import 'package:pwa/utils/functions.dart';
 import 'package:pwa/utils/order_status_style.dart';
 import 'package:pwa/widgets/errands_note_preview.dart';
+import 'package:pwa/widgets/tour/tour_route_summary.widget.dart';
 
 class BookingStatusChip extends StatelessWidget {
   const BookingStatusChip(this.order, {super.key});
@@ -174,6 +175,18 @@ class BookingSummaryCard extends StatelessWidget {
           const SizedBox(height: 14),
           if (service == ServiceOption.errands && note.isNotEmpty)
             ErrandsNoteRow(note, key: ValueKey(order.id)),
+          if (order.taxiOrder?.tourOrder case final tour?)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: TourRouteSummary(
+                tour: tour,
+                ended: const {'delivered', 'completed', 'successful', 'cancelled', 'failed'}
+                    .contains(order.status?.trim().toLowerCase()),
+                pickupAddress: order.taxiOrder?.pickupAddress,
+                dropoffAddress: order.taxiOrder?.dropoffAddress,
+              ),
+            )
+          else ...[
           Row(
             children: [
               const SizedBox(width: 14),
@@ -223,6 +236,7 @@ class BookingSummaryCard extends StatelessWidget {
               const SizedBox(width: 12),
             ],
           ),
+          ],
           if (routeActions != null) ...[
             const SizedBox(height: 8),
             routeActions!,

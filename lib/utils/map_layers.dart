@@ -12,6 +12,10 @@ class MapMarkerData {
   final bool? flat;
   final Offset? anchor;
 
+  /// A numbered circle instead of an image (tour spots): the text, on [labelColor].
+  final String? label;
+  final Color labelColor;
+
   const MapMarkerData({
     required this.id,
     required this.position,
@@ -22,6 +26,8 @@ class MapMarkerData {
     this.zIndex = 0,
     this.flat,
     this.anchor,
+    this.label,
+    this.labelColor = const Color(0xFF030744),
   });
 
   MapMarkerData copyWith({
@@ -41,6 +47,8 @@ class MapMarkerData {
       zIndex: zIndex ?? this.zIndex,
       flat: flat ?? this.flat,
       anchor: anchor ?? this.anchor,
+      label: label,
+      labelColor: labelColor,
     );
   }
 }
